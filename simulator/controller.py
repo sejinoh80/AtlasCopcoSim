@@ -32,8 +32,12 @@ class Controller:
         self.setpoint = cfg["pressure_setpoint_bar"]
         self.state = State.STOPPED
         self.fault = FAULT_NONE
+        self.run_enabled = True  # 외부 운전/정지 명령. 전원을 켜면 자동 기동한다.
         self._in_state_s = 0.0
         self._integral = min_speed
+
+    def set_run(self, run: bool) -> None:
+        self.run_enabled = run
 
     def _enter(self, state: State) -> None:
         self.state = state
@@ -65,6 +69,9 @@ class Controller:
             FAULT_WARN_ELEMENT_TEMP if element_temp >= c["warn_element_temp_c"] else FAULT_NONE
         )
 
+        if not self.run_enabled:
+            return self._stop_sequence()
+
         speed = self.min_speed
         if self.state is State.STOPPED:
             if self._in_state_s >= c["start_delay_s"]:
@@ -89,3 +96,13 @@ class Controller:
         if self.state in (State.STOPPED, State.SLEEP):
             return Command(0.0, False)
         return Command(speed, self.state is State.LOADED)
+
+    def _stop_sequence(self) -> Command:
+        """정지 명령: 잠시 무부하로 돌려 오일 탱크 압력을 뺀 뒤 모터를 멈춘다."""
+        if self.state in (State.STARTING, State.LOADED):
+            self._enter(State.UNLOADED)
+        elif self.state is State.SLEEP or (
+            self.state is State.UNLOADED and self._in_state_s >= self.cfg["stop_unload_s"]
+        ):
+            self._enter(State.STOPPED)
+        return Command(self.min_speed if self.state is State.UNLOADED else 0.0, False)

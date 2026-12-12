@@ -19,7 +19,14 @@ LOG_EVERY_S = 10.0
 
 async def run(cfg: dict) -> None:
     machine = Machine(load_yaml("ga_vsd.yaml"), load_yaml("scenario.yaml"), cfg["seed"])
-    server = RegisterServer(RegisterMap.load(), cfg["host"], cfg["port"], cfg["device_id"])
+
+    def on_run_command(run: bool) -> None:
+        log.info("[%s] 운전 명령 수신: %s", _clock(machine.hour), "ON" if run else "OFF")
+        machine.controller.set_run(run)
+
+    server = RegisterServer(
+        RegisterMap.load(), cfg["host"], cfg["port"], cfg["device_id"], on_run_command
+    )
     server.update(machine.read_sensors())
     await server.start()
     log.info("Modbus TCP %s:%s, 배속 x%g", cfg["host"], cfg["port"], cfg["speed"])

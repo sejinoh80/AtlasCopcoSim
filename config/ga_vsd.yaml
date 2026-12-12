@@ -57,6 +57,7 @@ controller:
   reload_band_bar: 0.1           # 무부하 중 설정값 - band 미만 → 부하
   restart_band_bar: 0.3          # 슬립 중 설정값 - band 미만 → 재기동
   unload_max_s: 120              # 무부하가 이만큼 지속되면 슬립
+  stop_unload_s: 10              # 정지 명령 후 모터를 멈추기 전 무부하 시간
   warn_element_temp_c: 105
   trip_element_temp_c: 110
 

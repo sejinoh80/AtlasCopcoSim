@@ -16,6 +16,9 @@ uv run python -m pdm.collector                 # 1초 폴링 → data/pdm.sqlite
 uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 ```
 
+대시보드의 ON/OFF 버튼은 컴프레서만 기동·정지한다. 정지 중에도 시뮬레이터와 로깅은 계속된다.
+`config/pdm.yaml`의 `allow_control`로 켜고 끄며, **실물 GA에 연결할 때는 반드시 `false`로 둔다.**
+
 테스트: `uv run pytest`
 
 ## 설정 (`config/`)
@@ -31,7 +34,7 @@ uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 ## 구조
 
 - `simulator/`: 시나리오 → 제어기 → 물리 모델 → 센서 → Modbus TCP 서버
-- `pdm/`: 수집기 → SQLite → 대시보드
+- `pdm/`: 수집기 → SQLite → 대시보드, 운전 명령 전송(`commander.py`)
 - `common/`: 설정 로딩과 레지스터 변환. 양쪽이 같은 맵 파일을 해석하기 위한 코드이며, 실행 중 데이터는 Modbus TCP로만 오간다.
 
 ## 참고

@@ -87,3 +87,33 @@ def test_same_seed_is_reproducible():
         return m.read_sensors()
 
     assert trace() == trace()
+
+
+def test_stop_command_unloads_then_stays_stopped_until_run():
+    m = make(4.0)
+    run(m, 3600)
+    m.controller.set_run(False)
+    assert run(m, 1800) == [State.UNLOADED, State.STOPPED]
+    stopped = m.true_values()
+    assert stopped["motor_speed"] == stopped["fad"] == 0
+    assert stopped["discharge_pressure"] < 1  # 수요가 계속되어 탱크가 빈다
+
+    m.controller.set_run(True)
+    assert run(m, 3600) == [State.STARTING, State.LOADED]
+    assert m.true_values()["discharge_pressure"] == pytest.approx(7.0, abs=0.05)
+
+
+def test_stop_command_while_sleeping():
+    m = make(0.5)
+    while m.controller.state is not State.SLEEP:
+        m.step()
+    m.controller.set_run(False)
+    assert run(m, 3600) == [State.STOPPED]
+
+
+def test_run_command_does_not_clear_alarm():
+    m = make(6.0, warn_element_temp_c=55, trip_element_temp_c=60)
+    run(m, 3600)
+    m.controller.set_run(False)
+    m.controller.set_run(True)
+    assert run(m, 60) == [State.ALARM]

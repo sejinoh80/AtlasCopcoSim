@@ -29,29 +29,32 @@ class Register:
         return _TYPES[self.type][0]
 
 
+def _register(spec: dict, base: int) -> Register:
+    return Register(
+        name=spec["name"],
+        offset=spec["address"] - base,
+        type=spec["type"],
+        scale=spec["scale"],
+        unit=spec.get("unit", ""),
+        label=spec.get("label", spec["name"]),
+    )
+
+
 class RegisterMap:
     def __init__(self, spec: dict):
         base = spec["base_address"]
         self.big_endian_words = spec.get("word_order", "big") == "big"
         self.state_codes: dict[int, str] = spec.get("state_codes", {})
         self.registers = sorted(
-            (
-                Register(
-                    name=r["name"],
-                    offset=r["address"] - base,
-                    type=r["type"],
-                    scale=r["scale"],
-                    unit=r.get("unit", ""),
-                    label=r.get("label", r["name"]),
-                )
-                for r in spec["registers"]
-            ),
-            key=lambda r: r.offset,
+            (_register(r, base) for r in spec["registers"]), key=lambda r: r.offset
         )
+        # 쓰기용 명령 레지스터. 폴링 대상(registers)과 분리한다.
+        self.commands = {c["name"]: _register(c, base) for c in spec.get("commands", [])}
         self.by_name = {r.name: r for r in self.registers}
         if len(self.by_name) != len(self.registers):
             raise ValueError("레지스터 이름이 중복됨")
-        for prev, cur in zip(self.registers, self.registers[1:]):
+        everything = sorted([*self.registers, *self.commands.values()], key=lambda r: r.offset)
+        for prev, cur in zip(everything, everything[1:]):
             if cur.offset < prev.offset + prev.words:
                 raise ValueError(f"레지스터 주소가 겹침: {prev.name}, {cur.name}")
 

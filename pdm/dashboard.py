@@ -12,11 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # streamlit은 
 
 from common.config import ROOT, load_yaml  # noqa: E402
 from common.register_map import RegisterMap  # noqa: E402
+from pdm.commander import send_run_command  # noqa: E402
 from pdm.storage import read_since  # noqa: E402
 
 LINE_COLOR = "#2a78d6"
 MAX_POINTS = 1200
 STALE_S = 5
+COMMAND_TIMEOUT_S = 60
+STOPPED, ALARM = 0, 9  # 운전 상태 코드
 CHARTS = [
     "discharge_pressure", "motor_speed",
     "fad", "power",
@@ -53,9 +56,53 @@ def line_chart(df: pd.DataFrame, name: str) -> alt.LayerChart:
     return (line + rule).properties(height=170, title=f"{reg.label} ({reg.unit})")
 
 
-st.set_page_config(page_title="GA VSD 모니터", layout="wide")
-st.title("GA VSD 모니터")
+st.set_page_config(page_title="Atlas Copco GA VSD 모니터", layout="wide")
+st.title("Atlas Copco GA VSD 모니터")
 window = st.segmented_control("표시 구간", list(WINDOWS), default="5분") or "5분"
+
+
+def request_run(run: bool) -> None:
+    """버튼 콜백: 명령을 보내고, 운전 상태로 확인될 때까지 대기 중으로 표시한다."""
+    st.session_state.pop("command_error", None)
+    st.session_state["commands_sent"] = st.session_state.get("commands_sent", 0) + 1
+    try:
+        send_run_command(regmap, cfg, run)
+    except (ConnectionError, PermissionError) as exc:
+        st.session_state["command_error"] = f"{'ON' if run else 'OFF'} 명령 실패: {exc}"
+    else:
+        st.session_state["pending"] = (run, time.time())
+
+
+def controls(state: int, ts: float) -> None:
+    """ON/OFF 버튼. 결과는 명령값이 아니라 수집된 운전 상태로 판단한다."""
+    pending = st.session_state.get("pending")
+    if pending and ts > pending[1] and (state == ALARM or (state != STOPPED) == pending[0]):
+        st.session_state.pop("pending")
+        pending = None
+    if pending and time.time() - pending[1] > COMMAND_TIMEOUT_S:
+        st.session_state.pop("pending")
+        st.session_state["command_error"] = (
+            f"{COMMAND_TIMEOUT_S}초 안에 운전 상태가 바뀌지 않았습니다. 수집기와 컴프레서를 확인하세요."
+        )
+        pending = None
+
+    running = pending[0] if pending else state not in (STOPPED, ALARM)
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.button(
+            "ON", key="run_on", icon=":material/play_arrow:",
+            disabled=running or state == ALARM, on_click=request_run, args=(True,),
+        )
+        # 명령을 보낼 때마다 key를 바꿔 열려 있던 확인 창을 닫는다.
+        popover_key = f"stop_{st.session_state.get('commands_sent', 0)}"
+        with st.popover("OFF", icon=":material/stop:", disabled=not running, key=popover_key):
+            st.write("컴프레서를 정지할까요? 로깅은 계속됩니다.")
+            st.button("정지", key="run_off", type="primary", on_click=request_run, args=(False,))
+        if pending:
+            st.caption(f"{'ON' if pending[0] else 'OFF'} 명령 전송됨, 운전 상태 확인 중…")
+        elif state == ALARM:
+            st.caption("알람 상태에서는 조작할 수 없습니다.")
+    if error := st.session_state.get("command_error"):
+        st.error(error)
 
 
 @st.fragment(run_every=2)
@@ -74,6 +121,9 @@ def live() -> None:
         st.warning(f"{age:.0f}초 동안 새 데이터가 없습니다. 아래는 마지막으로 받은 값입니다.")
     if last["fault_code"]:
         st.error(f"경고·고장 코드 {last['fault_code']:.0f}")
+
+    if cfg.get("allow_control", False):
+        controls(int(last["state"]), last["ts"])
 
     cols = st.columns(len(TILES) + 2)
     cols[0].metric("운전 상태", regmap.state_codes.get(int(last["state"]), "알 수 없음"))

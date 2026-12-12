@@ -22,4 +22,9 @@ registers:
   - {name: running_hours,       address: 40012, type: uint32, scale: 1,   unit: "h",      label: 운전 시간}
   - {name: fault_code,          address: 40020, type: uint16, scale: 1,   unit: "",       label: 경고·고장 코드}
 
+# 쓰기 가능한 명령. 주기적으로 수집하지 않으며, 결과는 state 레지스터로 확인한다.
+# 주소는 임의로 정한 것이므로 실물 연결 전에 반드시 확인한다.
+commands:
+  - {name: run_command,         address: 40030, type: uint16, scale: 1, unit: "", label: 운전 명령}  # 0 정지, 1 운전
+
 state_codes: {0: 정지, 1: 기동, 2: 부하, 3: 무부하, 4: 슬립, 9: 알람}
