@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from pdm.analytics import find_events, summarize
+from pdm.analytics import bucketize, find_events, service_status, summarize
 
 STATES = {0: "정지", 1: "기동", 2: "부하", 3: "무부하", 4: "슬립"}
 
@@ -74,3 +74,39 @@ def test_events_newest_first():
 
 def test_no_events():
     assert find_events(frame([(0, 2, 0, 0, 0), (1, 2, 0, 0, 0)]), 5, STATES, {}).empty
+
+
+def test_availability_only_drops_for_alarm():
+    # 부하 → 정지(명령) → 슬립 → 알람이 각각 1/4
+    states = [2] * 10 + [0] * 10 + [4] * 10 + [9] * 11
+    s = summarize(frame([(t, st, 0, 0, 0) for t, st in enumerate(states)]), 5)
+    assert s.availability == pytest.approx(0.75)
+
+
+def test_specific_energy_in_joule_per_litre():
+    assert summarize(hour_of_operation(), 5).specific_energy == pytest.approx(6.6 * 60)
+
+
+def test_buckets():
+    b = bucketize(hour_of_operation(), 5, 900)
+    assert list(b["start"]) == [0, 900, 1800, 2700]
+    assert list(b["availability"]) == [1, 1, 1, 1]
+    assert list(b["specific_energy"][:2]) == pytest.approx([360, 360])  # 30 kW / 5 m³/min
+    assert b["specific_energy"][2:].isna().all()  # 토출 없음
+
+
+def test_empty_bucket_is_missing():
+    rows = [(t, 2, 30, 5, 0) for t in (*range(0, 10), *range(100, 110))]
+    assert list(bucketize(frame(rows), 5, 10)["start"]) == [0, 100]
+
+
+def test_service_status():
+    services = [
+        {"name": "a", "interval_h": 4000, "last_h": 10000},
+        {"name": "b", "interval_h": 4000, "last_h": 8300},
+        {"name": "c", "interval_h": 4000, "last_h": 8000},
+    ]
+    result = service_status(12000, services, 500)
+    assert [(s.name, s.remaining_h, s.status) for s in result] == [
+        ("c", 0, "overdue"), ("b", 300, "due"), ("a", 2000, "future"),
+    ]

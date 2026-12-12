@@ -13,16 +13,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # streamlit은 
 
 from common.config import ROOT, load_yaml  # noqa: E402
 from common.register_map import RegisterMap  # noqa: E402
+from pdm import overview  # noqa: E402
 from pdm.analytics import Summary, find_events, summarize  # noqa: E402
 from pdm.commander import send_run_command  # noqa: E402
 from pdm.storage import read_latest, read_since  # noqa: E402
 
-LINE_COLOR = "#2a78d6"
+LINE_COLOR = "#2f9bea"
 MAX_POINTS = 1200
 STALE_S = 5  # 이보다 긴 공백은 데이터 끊김으로 본다
 MAX_EVENTS = 200
 COMMAND_TIMEOUT_S = 60
 STOPPED, ALARM = 0, 9  # 운전 상태 코드
+VIEWS = ["개요", "실시간 추세", "가동·에너지", "이벤트 이력"]
 CHARTS = [
     "discharge_pressure", "motor_speed",
     "fad", "power",
@@ -35,12 +37,6 @@ WINDOWS = {"5분": 300, "30분": 1800, "2시간": 7200, "24시간": 86400}
 cfg = load_yaml("pdm.yaml")
 regmap = RegisterMap.load()
 db_path = ROOT / cfg["database"]
-
-CONTROL_CSS = """<style>
-.st-key-controls button { min-height: 4.5rem; }
-.st-key-controls button p { font-size: 1.75rem; font-weight: 600; }
-.st-key-controls button [data-testid="stIconMaterial"] { font-size: 2rem; }
-</style>"""
 
 
 def line_chart(df: pd.DataFrame, name: str) -> alt.LayerChart:
@@ -62,7 +58,9 @@ def line_chart(df: pd.DataFrame, name: str) -> alt.LayerChart:
         )
         .add_params(hover)
     )
-    return (line + rule).properties(height=170, title=f"{reg.label} ({reg.unit})")
+    return (line + rule).properties(
+        height=170, title=f"{reg.label} ({reg.unit})"
+    ).configure(background="transparent")
 
 
 def duration(hours: float) -> str:
@@ -93,8 +91,10 @@ def state_chart(summary: Summary) -> alt.LayerChart:
         tooltip=[alt.Tooltip("state:N", title="상태"), alt.Tooltip("text:N", title="시간")],
     )
     bars = base.mark_bar(color=LINE_COLOR, size=18, cornerRadiusEnd=4)
-    labels = base.mark_text(align="left", dx=6, color="#777777").encode(text="text:N")
-    return (bars + labels).properties(height=34 * len(rows) + 20)
+    labels = base.mark_text(align="left", dx=6, color="#a9bac5").encode(text="text:N")
+    return (bars + labels).properties(height=34 * len(rows) + 20).configure(
+        background="transparent"
+    )
 
 
 def operation_view(df: pd.DataFrame, time_scale: float) -> None:
@@ -228,6 +228,12 @@ def live() -> None:
         st.info("이 구간에 데이터가 없습니다. 시뮬레이터와 수집기가 실행 중인지 확인하세요.")
         return
 
+    if view == "개요":
+        overview.render(
+            df, time.time(), STALE_S, WINDOWS[window], time_scale, cfg["overview"], regmap
+        )
+        return
+
     last = df.iloc[-1]
     age = time.time() - last["ts"]
     if age > STALE_S:
@@ -243,24 +249,24 @@ def live() -> None:
         col.metric(f"{reg.label} ({reg.unit})", f"{last[name]:g}")
     cols[-1].metric("운전 시간 (h)", f"{last['running_hours']:,.0f}")
 
-    trend_tab, operation_tab, event_tab = st.tabs(["실시간 추세", "가동·에너지", "이벤트 이력"])
-    with operation_tab:
-        operation_view(df, time_scale)
-    with event_tab:
-        event_view(df)
-    with trend_tab:
+    if view == "실시간 추세":
         trend_view(df)
+    elif view == "가동·에너지":
+        operation_view(df, time_scale)
+    else:
+        event_view(df)
 
 
 st.set_page_config(page_title="Atlas Copco GA VSD 모니터", layout="wide")
 title_col, control_col = st.columns([3, 2], vertical_alignment="center")
 title_col.title("Atlas Copco GA VSD 모니터")
+st.html(Path(__file__).with_name("style.css"))
 if cfg.get("allow_control", False):
-    st.html(CONTROL_CSS)
     with control_col:
         controls()
 
 with st.container(horizontal=True, vertical_alignment="bottom"):
+    view = st.segmented_control("화면", VIEWS, default=VIEWS[0]) or VIEWS[0]
     window = st.segmented_control("표시 구간", list(WINDOWS), default="5분") or "5분"
     time_scale = st.number_input(
         "시간 배속", min_value=0.1, value=float(cfg.get("time_scale", 1)), format="%g", width=140,
