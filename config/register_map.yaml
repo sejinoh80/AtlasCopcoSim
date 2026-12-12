@@ -1,0 +1,25 @@
+# 레지스터 맵 초안 — 실제 Elektronikon 맵이 아니다.
+# 실물 문서를 받으면 이 파일만 교체한다.
+#
+# 물리값 = 레지스터 값 / scale
+# type: uint16 | int16 | uint32 (uint32는 레지스터 2개 사용)
+
+base_address: 40001      # 이 주소가 Modbus 프로토콜 주소 0에 해당
+word_order: big          # uint32의 상위 워드가 먼저(big) / 나중(little)
+
+registers:
+  - {name: discharge_pressure,  address: 40001, type: uint16, scale: 100, unit: "bar(g)", label: 토출 압력}
+  - {name: element_outlet_temp, address: 40002, type: int16,  scale: 10,  unit: "°C",     label: 엘리먼트 출구 온도}
+  - {name: motor_speed,         address: 40003, type: uint16, scale: 1,   unit: "rpm",    label: 모터 회전수}
+  - {name: motor_current,       address: 40004, type: uint16, scale: 10,  unit: "A",      label: 모터 전류}
+  - {name: power,               address: 40005, type: uint16, scale: 10,  unit: "kW",     label: 소비 전력}
+  - {name: oil_temp,            address: 40006, type: int16,  scale: 10,  unit: "°C",     label: 오일 온도}
+  - {name: oil_pressure,        address: 40007, type: uint16, scale: 100, unit: "bar",    label: 오일 압력}
+  - {name: fad,                 address: 40008, type: uint16, scale: 100, unit: "m³/min", label: 토출량(FAD)}
+  - {name: vibration,           address: 40009, type: uint16, scale: 100, unit: "mm/s",   label: 진동}
+  - {name: state,               address: 40010, type: uint16, scale: 1,   unit: "",       label: 운전 상태}
+  - {name: pressure_setpoint,   address: 40011, type: uint16, scale: 100, unit: "bar(g)", label: 압력 설정값}
+  - {name: running_hours,       address: 40012, type: uint32, scale: 1,   unit: "h",      label: 운전 시간}
+  - {name: fault_code,          address: 40020, type: uint16, scale: 1,   unit: "",       label: 경고·고장 코드}
+
+state_codes: {0: 정지, 1: 기동, 2: 부하, 3: 무부하, 4: 슬립, 9: 알람}

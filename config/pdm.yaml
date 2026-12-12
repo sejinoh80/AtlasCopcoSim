@@ -1,0 +1,8 @@
+# 예지보전 시스템 설정. 실물 GA로 바꿀 때는 host/port/device_id만 수정한다.
+modbus:
+  host: 127.0.0.1
+  port: 5020
+  device_id: 1
+  timeout_s: 1.0
+poll_interval_s: 1.0
+database: data/pdm.sqlite

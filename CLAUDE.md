@@ -1,0 +1,109 @@
+# AtlasCopcoSim — GA VSD 컴프레서 시뮬레이터 + 예지보전 파이프라인
+
+프로젝트 폴더 이름: `AtlasCopcoSim`
+
+## 프로젝트 목표
+아트라스콥코 GA VSD(오일 주입식 스크류, 가변속) 컴프레서를 PC에서 흉내 내는 시뮬레이터를 만들고,
+Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
+최종적으로는 시뮬레이터 자리에 실물 GA(Elektronikon 컨트롤러, Smart2Net 경유)를 연결해도
+예지보전 쪽 코드를 수정 없이 재사용하는 것이 목표다.
+
+## 지금까지 결정된 사항
+- MATLAB/Simulink 라이선스 없음 → Python으로 직접 설계한다.
+- 범용 오픈소스(TESPy, DWSIM, PDSim, Modelica)는 이 목적에 맞지 않아 쓰지 않는다.
+- 대상 기종: GA VSD 오일 주입식 스크류 (아트라스콥코 주력 제품군).
+- 시뮬레이터와 예지보전 시스템은 **Modbus TCP 하나로만** 연결한다. 그 외 공유 메모리·파일·직접 import 금지.
+- 정확한 열역학 해석이 아니라 "정상 운전의 모양"(신호 간 상관관계, 시간 응답, 잡음, 열화 추세)이 그럴듯하면 된다.
+- 아트라스콥코 공식 PC 시뮬레이터는 공개되어 있지 않다.
+
+## 아키텍처
+```
+[시뮬레이터 PC — 가짜 GA VSD]
+  운전 시나리오 (공장 공기 수요 프로필, 주위 온도)  ─┐
+  고장 주입기 (열화 시나리오, 정답 라벨 로그)       ─┼─> 물리 모델 (컴프레서 본체 + VSD 제어 로직)
+                                                  └─> Modbus TCP 서버 (레지스터 맵, = Elektronikon 통신부)
+                                                            │  Modbus TCP
+[예지보전 시스템]                                           ▼
+  수집기 (Modbus 클라이언트, 1초 폴링) → 저장소 → 이상탐지/RUL 모델 → 대시보드·알람
+```
+- 컴프레서 역할 = 물리 모델 + Modbus TCP 서버.
+- 운전 시나리오 = 공장 환경, 고장 주입기 = 시간과 마모.
+
+## 1단계 범위 (지금 할 일): 정상 운전 골격
+고장 없이 정상 운전을 끝에서 끝까지 보는 것이 목표.
+1. 운전 시나리오: 하루 수요 패턴(주간 피크, 점심 저부하, 야간 최저), 주위 온도 변화.
+2. 물리 모델 (집중정수, 1초 스텝):
+   - VSD 압력 제어: PI 제어로 토출 압력을 설정값 근처에 유지, 수요에 따라 모터 회전수 변화.
+   - 회전수 → 토출량, 모터 전류·전력 (부분부하 비동력 곡선은 단순 근사).
+   - 열 거동: 엘리먼트 출구 온도·오일 온도는 1차 지연으로 천천히 변화, 오일 온도 조절 밸브 단순 모델.
+   - 리시버 탱크 압력 = 공급량 - 수요량의 적분.
+   - 운전 시퀀스: 정지 → 기동 → 예열 → 부하 운전 → (최저 회전수 이하 수요 시) 무부하/정지(슬립) → 압력 저하 시 재기동.
+   - 센서 잡음과 해상도(양자화) 반영.
+3. Modbus TCP 서버 (pymodbus): 물리 모델 값을 홀딩 레지스터에 주기적으로 기록.
+4. 수집기 (pymodbus 클라이언트): 1초 폴링, 스케일 환산 후 저장.
+5. 저장·시각화: 1단계는 SQLite(또는 CSV) + 간단한 실시간 그래프(Streamlit 또는 matplotlib). InfluxDB+Grafana는 2단계에서 검토.
+
+## 2단계 이후 (참고)
+- 고장 주입: 에어/오일 필터 막힘(차압 상승), 베어링 열화(진동 상승), 쿨러 오염(출구 온도 상승), 오일 열화 등.
+- 정답 라벨 로그: 고장 종류·시작 시각·진행률을 별도 파일로 기록 → AI 탐지 성능 채점용.
+- 개체 간 차이·고장 진행 속도·잡음을 랜덤화해 여러 "가짜 GA" 생성 (시뮬레이터 편향 완화).
+- 데이터시트(회전수별 FAD, 비동력, 정격 출구 온도)로 값 보정.
+- 이상탐지·RUL 모델 개발 및 조기 탐지 시간·오탐률 평가.
+
+## 레지스터 맵 (초안 — 실제 Elektronikon 맵 아님)
+레지스터 맵은 반드시 설정 파일(`config/register_map.yaml`)로 분리한다. 실물 문서를 받으면 이 파일만 교체.
+
+| 주소 | 신호 | 단위 | 스케일 |
+|---|---|---|---|
+| 40001 | 토출 압력 | bar(g) | ×100 |
+| 40002 | 엘리먼트 출구 온도 | °C | ×10 |
+| 40003 | 모터 회전수 | rpm | ×1 |
+| 40004 | 모터 전류 | A | ×10 |
+| 40005 | 소비 전력 | kW | ×10 |
+| 40006 | 오일 온도 | °C | ×10 |
+| 40007 | 오일 압력 | bar | ×100 |
+| 40008 | 토출량(FAD) | m³/min | ×100 |
+| 40009 | 진동 | mm/s | ×100 |
+| 40010 | 운전 상태 | 코드 | 0 정지, 1 기동, 2 부하, 3 무부하, 4 슬립, 9 알람 |
+| 40011 | 압력 설정값 | bar(g) | ×100 |
+| 40012~13 | 운전 시간 | h | 32bit |
+| 40020 | 경고·고장 코드 | 코드 | - |
+
+## Python 환경 (uv)
+- 가상환경과 패키지 관리는 **uv**로 한다. pip·venv·conda를 직접 쓰지 않는다.
+- 초기화: 프로젝트 폴더에서 `uv init` → `uv python pin 3.11` (또는 그 이상)
+- 패키지 추가: `uv add pymodbus numpy pyyaml` / 개발용: `uv add --dev pytest`
+- 의존성은 `pyproject.toml`과 `uv.lock`으로 관리한다 (requirements.txt 사용 안 함). `uv.lock`도 git에 커밋한다.
+- 실행은 항상 `uv run`으로 한다. 예: `uv run python -m simulator.main`, `uv run python -m pdm.collector`, `uv run pytest`
+- 다른 PC에서 환경 재현: `uv sync`
+- `.venv/`는 `.gitignore`에 넣는다.
+
+## 개발 원칙
+- 언어: Python 3.11+. 주요 라이브러리: pymodbus, numpy, pyyaml (필요 시 CoolProp).
+- 개발 중 Modbus 포트는 5020 사용 (502는 관리자 권한 필요). 포트·IP는 설정 파일로.
+- 시뮬레이션 시간 배속 옵션(예: ×60)을 둬서 하루 패턴을 빠르게 확인할 수 있게 한다.
+- 기종 파라미터(정격 출력, 최대/최저 회전수, FAD 등)는 `config/ga_vsd.yaml`로 분리.
+- 시뮬레이터와 수집기는 별도 프로세스로 실행한다.
+- 각 모듈에 간단한 테스트를 둔다 (물리 모델 정상상태 수렴, 레지스터 스케일 왕복 변환 등).
+
+## 권장 폴더 구조
+```
+AtlasCopcoSim/
+  CLAUDE.md
+  pyproject.toml   # uv가 관리
+  uv.lock          # uv가 생성, git에 커밋
+  .python-version  # uv python pin으로 생성
+  .venv/           # uv가 생성, git 제외
+  config/          # ga_vsd.yaml, register_map.yaml, scenario.yaml
+  simulator/       # scenario.py, physics.py, controller.py, modbus_server.py, main.py
+  pdm/             # collector.py, storage.py, dashboard.py
+  tests/
+  README.md
+```
+
+## 용어
+- FAD: Free Air Delivery, 토출 공기량
+- VSD: Variable Speed Drive, 가변속 구동
+- RUL: Remaining Useful Life, 잔여 수명
+- Elektronikon: 아트라스콥코 컴프레서 컨트롤러
+- Smart2Net/Smart2Scada: 아트라스콥코 기기를 Modbus TCP·EtherNet/IP·OPC-UA로 플랜트 시스템에 연결하는 패키지

@@ -1,0 +1,75 @@
+# 37 kW급 GA VSD를 흉내 낸 파라미터.
+# 데이터시트 값이 아니라 그럴듯한 추정치다 (2단계에서 데이터시트로 보정).
+
+machine:
+  min_speed_rpm: 900
+  max_speed_rpm: 4000
+  speed_ramp_rpm_s: 150          # 회전수 변화율 한계
+  fad_max_m3min: 6.9             # 최대 회전수, 기준 압력에서의 토출량
+  leakage_fraction: 0.05         # 내부 누설 (저속에서 체적효율 저하)
+  reference_pressure_bar: 7.0
+
+power:
+  specific_power_min: 5.7        # 최적 회전수에서의 비동력 [kW/(m³/min)]
+  specific_power_opt_ratio: 0.6  # 비동력이 최소가 되는 회전수 비
+  specific_power_curvature: 0.6
+  pressure_sensitivity: 0.07     # 1 bar당 동력 증가율
+  unload_power_fraction: 0.55    # 같은 회전수 부하 동력 대비 무부하 동력
+  standby_power_kw: 0.05
+  voltage_v: 400
+  power_factor: 0.95
+  magnetizing_current_a: 12
+
+thermal:
+  heat_capacity_kj_k: 190        # 오일 + 금속
+  cooler_ua_kw_k: 1.8            # 냉각팬이 돌 때 쿨러 열전달
+  ambient_loss_kw_k: 0.03        # 외함 자연 방열
+  valve_open_start_c: 50         # 오일 온도 조절 밸브 열림 시작
+  valve_open_full_c: 62          # 완전 열림
+  valve_tau_s: 20
+  oil_flow_capacity_kw_k: 2.0    # 기준 압력에서의 오일 유량 × 비열
+  element_tau_s: 25
+  element_tau_stopped_s: 400
+
+pneumatic:
+  receiver_volume_m3: 4.0
+  initial_pressure_bar: 5.5
+  separator_dp_bar: 0.25         # 최대 유량에서 오일 분리기 차압
+  oil_circuit_dp_bar: 0.6        # 오일 필터·쿨러 차압
+  unload_sump_pressure_bar: 1.8
+  sump_fill_tau_s: 4
+  sump_blowdown_tau_s: 15
+
+vibration:
+  base_mm_s: 0.6
+  speed_gain_mm_s: 1.4
+  load_gain_mm_s: 0.3
+
+controller:
+  pressure_setpoint_bar: 7.0
+  kp_rpm_per_bar: 2800
+  ti_s: 150
+  start_delay_s: 5               # 정지 상태에서 기동까지
+  warmup_min_s: 15
+  warmup_max_s: 60
+  warmup_oil_temp_c: 30          # 이 온도에 도달하거나 warmup_max_s가 지나면 부하 투입
+  unload_band_bar: 0.3           # 설정값 + band 초과 & 최저 회전수 → 무부하
+  reload_band_bar: 0.1           # 무부하 중 설정값 - band 미만 → 부하
+  restart_band_bar: 0.3          # 슬립 중 설정값 - band 미만 → 재기동
+  unload_max_s: 120              # 무부하가 이만큼 지속되면 슬립
+  warn_element_temp_c: 105
+  trip_element_temp_c: 110
+
+initial_running_hours: 12000
+
+# noise: 표준편차, resolution: 센서 분해능 (물리 단위)
+sensors:
+  discharge_pressure:  {noise: 0.008, resolution: 0.01}
+  element_outlet_temp: {noise: 0.15,  resolution: 0.1}
+  motor_speed:         {noise: 2.0,   resolution: 1}
+  motor_current:       {noise: 0.25,  resolution: 0.1}
+  power:               {noise: 0.15,  resolution: 0.1}
+  oil_temp:            {noise: 0.12,  resolution: 0.1}
+  oil_pressure:        {noise: 0.015, resolution: 0.01}
+  fad:                 {noise: 0.02,  resolution: 0.01}
+  vibration:           {noise: 0.06,  resolution: 0.01}
