@@ -7,6 +7,10 @@ modbus:
 poll_interval_s: 1.0
 database: data/pdm.sqlite
 
+# 대시보드 집계(시간·전력량)에 곱하는 시간 배속의 초기값. 화면에서 바꿀 수 있다.
+# 시뮬레이터의 --speed와 같은 값이어야 한다. 실물 GA는 1.
+time_scale: 1
+
 # 대시보드에서 컴프레서 ON/OFF 허용. 이 항목이 없으면 금지로 본다.
 # 실물 GA에 연결할 때는 반드시 false로 바꾼다 (원격 기동은 현장 작업자에게 위험).
 allow_control: true

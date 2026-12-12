@@ -2,6 +2,7 @@
 
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import altair as alt
@@ -12,12 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # streamlit은 
 
 from common.config import ROOT, load_yaml  # noqa: E402
 from common.register_map import RegisterMap  # noqa: E402
+from pdm.analytics import Summary, find_events, summarize  # noqa: E402
 from pdm.commander import send_run_command  # noqa: E402
 from pdm.storage import read_since  # noqa: E402
 
 LINE_COLOR = "#2a78d6"
 MAX_POINTS = 1200
-STALE_S = 5
+STALE_S = 5  # 이보다 긴 공백은 데이터 끊김으로 본다
+MAX_EVENTS = 200
 COMMAND_TIMEOUT_S = 60
 STOPPED, ALARM = 0, 9  # 운전 상태 코드
 CHARTS = [
@@ -56,9 +59,115 @@ def line_chart(df: pd.DataFrame, name: str) -> alt.LayerChart:
     return (line + rule).properties(height=170, title=f"{reg.label} ({reg.unit})")
 
 
+def duration(hours: float) -> str:
+    minutes = round(hours * 60)
+    return f"{minutes // 60}시간 {minutes % 60}분" if minutes >= 60 else f"{minutes}분"
+
+
+def number(value: float | None, fmt: str) -> str:
+    return "–" if value is None else format(value, fmt)
+
+
+def state_chart(summary: Summary) -> alt.LayerChart:
+    """운전 상태별 시간."""
+    rows = pd.DataFrame(
+        {
+            "state": regmap.state_codes.get(code, f"코드 {code}"),
+            "hours": hours,
+            "text": f"{duration(hours)} ({hours / summary.hours:.1%})",
+        }
+        for code, hours in summary.state_hours.items()
+    )
+    base = alt.Chart(rows).encode(
+        y=alt.Y("state:N", title=None, sort=None, axis=alt.Axis(ticks=False, domain=False)),
+        x=alt.X(
+            "hours:Q", title=None, axis=None,
+            scale=alt.Scale(domain=[0, rows["hours"].max() * 1.25]),  # 오른쪽은 라벨 자리
+        ),
+        tooltip=[alt.Tooltip("state:N", title="상태"), alt.Tooltip("text:N", title="시간")],
+    )
+    bars = base.mark_bar(color=LINE_COLOR, size=18, cornerRadiusEnd=4)
+    labels = base.mark_text(align="left", dx=6, color="#777777").encode(text="text:N")
+    return (bars + labels).properties(height=34 * len(rows) + 20)
+
+
+def operation_view(df: pd.DataFrame, time_scale: float) -> None:
+    s = summarize(df, STALE_S, time_scale)
+    if not s.hours:
+        st.info("집계할 데이터가 아직 부족합니다.")
+        return
+    note = f" (배속 ×{time_scale:g} 적용)" if time_scale != 1 else ""
+    st.caption(f"선택한 구간 중 데이터가 있는 {duration(s.hours)} 기준{note}")
+
+    st.subheader("가동률")
+    cols = st.columns(4)
+    cols[0].metric("가동률", number(s.running_ratio, ".1%"), help="기록 시간 중 모터가 돈 비율")
+    cols[1].metric("부하율", number(s.load_ratio, ".1%"), help="모터가 돈 시간 중 부하 운전 비율")
+    cols[2].metric("모터 가동 시간", duration(s.motor_hours))
+    cols[3].metric("기동 횟수", f"{s.starts}회")
+    st.altair_chart(state_chart(s), width="stretch")
+
+    st.subheader("에너지")
+    cols = st.columns(4)
+    cols[0].metric("전력량 (kWh)", f"{s.energy_kwh:,.1f}")
+    cols[1].metric("토출 공기량 (m³)", f"{s.air_m3:,.0f}")
+    cols[2].metric(
+        "평균 비동력 (kW/(m³/min))", number(s.specific_power, ".2f"),
+        help="공기 1 m³/min을 만드는 데 든 전력. 낮을수록 효율적이며 무부하·대기 전력을 포함합니다.",
+    )
+    share = s.unload_energy_kwh / s.energy_kwh if s.energy_kwh else None
+    cols[3].metric(
+        "무부하 전력량 (kWh)", f"{s.unload_energy_kwh:,.1f}",
+        help=f"공기를 만들지 않고 쓴 전력. 전체의 {number(share, '.1%')}",
+    )
+
+
+def trend_view(df: pd.DataFrame) -> None:
+    df = df.assign(time=local_time(df["ts"]))
+    plot = df.iloc[:: max(len(df) // MAX_POINTS, 1)]
+    for i in range(0, len(CHARTS), 2):
+        for col, name in zip(st.columns(2), CHARTS[i : i + 2]):
+            col.altair_chart(line_chart(plot, name), width="stretch")
+    with st.expander("최근 측정값 표"):
+        st.dataframe(df.drop(columns="ts").tail(60).iloc[::-1], hide_index=True)
+
+
+def event_view(df: pd.DataFrame) -> None:
+    events = find_events(df, STALE_S, regmap.state_codes, regmap.fault_codes)
+    kinds = st.pills(
+        "종류", ["운전", "경고·고장", "통신"], selection_mode="multi", key="event_kinds",
+        help="선택하지 않으면 모두 표시합니다.",
+    )
+    if kinds:
+        events = events[events["kind"].isin(kinds)]
+    if events.empty:
+        st.info("선택한 구간에 이벤트가 없습니다.")
+        return
+    shown = events.head(MAX_EVENTS)
+    st.caption(
+        f"총 {len(events)}건" + (f" 중 최근 {MAX_EVENTS}건" if len(events) > MAX_EVENTS else "")
+    )
+    st.dataframe(
+        pd.DataFrame(
+            {"시각": local_time(shown["ts"]), "종류": shown["kind"], "내용": shown["detail"]}
+        ),
+        hide_index=True,
+        column_config={"시각": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm:ss")},
+    )
+
+
+def local_time(ts: pd.Series) -> pd.Series:
+    return pd.to_datetime(ts, unit="s", utc=True).dt.tz_convert(datetime.now().astimezone().tzinfo)
+
+
 st.set_page_config(page_title="Atlas Copco GA VSD 모니터", layout="wide")
 st.title("Atlas Copco GA VSD 모니터")
-window = st.segmented_control("표시 구간", list(WINDOWS), default="5분") or "5분"
+with st.container(horizontal=True, vertical_alignment="bottom"):
+    window = st.segmented_control("표시 구간", list(WINDOWS), default="5분") or "5분"
+    time_scale = st.number_input(
+        "시간 배속", min_value=0.1, value=float(cfg.get("time_scale", 1)), format="%g", width=140,
+        help="시뮬레이터의 --speed와 같은 값으로 맞추세요. 가동·에너지 집계에 쓰입니다. 실물 GA는 1입니다.",
+    )
 
 
 def request_run(run: bool) -> None:
@@ -120,7 +229,8 @@ def live() -> None:
     if age > STALE_S:
         st.warning(f"{age:.0f}초 동안 새 데이터가 없습니다. 아래는 마지막으로 받은 값입니다.")
     if last["fault_code"]:
-        st.error(f"경고·고장 코드 {last['fault_code']:.0f}")
+        code = int(last["fault_code"])
+        st.error(f"경고·고장 {code}: {regmap.fault_codes.get(code, '알 수 없는 코드')}")
 
     if cfg.get("allow_control", False):
         controls(int(last["state"]), last["ts"])
@@ -132,13 +242,13 @@ def live() -> None:
         col.metric(f"{reg.label} ({reg.unit})", f"{last[name]:g}")
     cols[-1].metric("운전 시간 (h)", f"{last['running_hours']:,.0f}")
 
-    df["time"] = pd.to_datetime(df["ts"], unit="s", utc=True)
-    plot = df.iloc[:: max(len(df) // MAX_POINTS, 1)]
-    for i in range(0, len(CHARTS), 2):
-        for col, name in zip(st.columns(2), CHARTS[i : i + 2]):
-            col.altair_chart(line_chart(plot, name), width="stretch")
-    with st.expander("최근 측정값 표"):
-        st.dataframe(df.drop(columns="ts").tail(60).iloc[::-1], hide_index=True)
+    trend_tab, operation_tab, event_tab = st.tabs(["실시간 추세", "가동·에너지", "이벤트 이력"])
+    with operation_tab:
+        operation_view(df, time_scale)
+    with event_tab:
+        event_view(df)
+    with trend_tab:
+        trend_view(df)
 
 
 live()

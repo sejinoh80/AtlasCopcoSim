@@ -45,6 +45,7 @@ class RegisterMap:
         base = spec["base_address"]
         self.big_endian_words = spec.get("word_order", "big") == "big"
         self.state_codes: dict[int, str] = spec.get("state_codes", {})
+        self.fault_codes: dict[int, str] = spec.get("fault_codes", {})
         self.registers = sorted(
             (_register(r, base) for r in spec["registers"]), key=lambda r: r.offset
         )

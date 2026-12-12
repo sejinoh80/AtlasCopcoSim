@@ -28,3 +28,4 @@ commands:
   - {name: run_command,         address: 40030, type: uint16, scale: 1, unit: "", label: 운전 명령}  # 0 정지, 1 운전
 
 state_codes: {0: 정지, 1: 기동, 2: 부하, 3: 무부하, 4: 슬립, 9: 알람}
+fault_codes: {101: 엘리먼트 출구 온도 높음(경고), 201: 엘리먼트 출구 온도 초과(정지)}
