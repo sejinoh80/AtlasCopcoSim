@@ -92,5 +92,5 @@ def test_run_command_over_modbus():
 
 @pytest.mark.parametrize("package, other", [("simulator", "pdm"), ("pdm", "simulator")])
 def test_processes_only_share_modbus(package, other):
-    for path in (ROOT / package).glob("*.py"):
+    for path in (ROOT / package).rglob("*.py"):
         assert not re.search(rf"^\s*(from|import) {other}\b", path.read_text("utf-8"), re.M), path

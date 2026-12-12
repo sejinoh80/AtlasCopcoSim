@@ -11,7 +11,6 @@ import pandas as pd
 
 LOADED, UNLOADED, ALARM = 2, 3, 9
 MOTOR_ON = (1, 2, 3)  # 기동, 부하, 무부하
-J_PER_KWH, L_PER_M3 = 3.6e6, 1000
 
 
 @dataclass(frozen=True)
@@ -57,15 +56,10 @@ class Summary:
         return self.energy_kwh * 60 / self.air_m3 if self.air_m3 else None
 
 
-def _held_hours(df: pd.DataFrame, gap_s: float, time_scale: float) -> np.ndarray:
-    """각 측정값이 유지된 시간. 다음 측정까지로 보되 gap_s보다 긴 공백은 0."""
-    dt = df["ts"].diff().shift(-1).fillna(0.0).to_numpy()
-    return np.where(dt > gap_s, 0.0, dt) * time_scale / 3600
-
-
 def summarize(df: pd.DataFrame, gap_s: float, time_scale: float = 1.0) -> Summary:
-    """df 전체의 집계. 데이터가 끊긴 시간은 뺀다."""
-    hours = _held_hours(df, gap_s, time_scale)
+    """각 측정값이 다음 측정까지 유지된다고 본다. gap_s보다 긴 공백은 집계에서 뺀다."""
+    dt = df["ts"].diff().shift(-1).fillna(0.0).to_numpy()
+    hours = np.where(dt > gap_s, 0.0, dt) * time_scale / 3600
     state = df["state"].to_numpy()
     motor = np.isin(state, MOTOR_ON)
     energy = df["power"].to_numpy() * hours
@@ -80,38 +74,27 @@ def summarize(df: pd.DataFrame, gap_s: float, time_scale: float = 1.0) -> Summar
     )
 
 
-def bucketize(df: pd.DataFrame, gap_s: float, bucket_s: float) -> pd.DataFrame:
-    """bucket_s(실제 시각)마다 가용률과 비에너지. 열: start, end, availability, specific_energy
-
-    비율만 구하므로 시간 배속은 필요 없다. 데이터가 없는 칸은 행이 없고,
-    토출이 없는 칸의 비에너지는 NaN이다.
-    """
-    hours = _held_hours(df, gap_s, 1.0)
-    table = pd.DataFrame(
-        {
-            "start": df["ts"].to_numpy() // bucket_s * bucket_s,
-            "hours": hours,
-            "alarm": hours * (df["state"].to_numpy() == ALARM),
-            "kwh": hours * df["power"].to_numpy(),
-            "m3": hours * df["fad"].to_numpy() * 60,
-        }
+def merge(parts: list[Summary]) -> Summary:
+    """여러 구간의 집계를 하나로 합친다."""
+    state_hours: dict[int, float] = {}
+    for p in parts:
+        for state, hours in p.state_hours.items():
+            state_hours[state] = state_hours.get(state, 0.0) + hours
+    return Summary(
+        hours=sum(p.hours for p in parts),
+        state_hours=state_hours,
+        starts=sum(p.starts for p in parts),
+        energy_kwh=sum(p.energy_kwh for p in parts),
+        unload_energy_kwh=sum(p.unload_energy_kwh for p in parts),
+        air_m3=sum(p.air_m3 for p in parts),
     )
-    sums = table.groupby("start", as_index=False).sum()
-    sums = sums[sums["hours"] > 0]
-    air = sums["m3"].where(sums["m3"] > 0)
-    return pd.DataFrame(
-        {
-            "start": sums["start"],
-            "end": sums["start"] + bucket_s,
-            "availability": 1 - sums["alarm"] / sums["hours"],
-            "specific_energy": sums["kwh"] * J_PER_KWH / (air * L_PER_M3),
-        }
-    ).reset_index(drop=True)
 
 
 @dataclass(frozen=True)
 class Service:
     name: str
+    interval_h: float
+    last_h: float
     remaining_h: float
     status: str  # future | due | overdue
 
@@ -122,7 +105,7 @@ def service_status(running_hours: float, services: list[dict], due_soon_h: float
     for s in services:
         remaining = s["last_h"] + s["interval_h"] - running_hours
         status = "overdue" if remaining <= 0 else "due" if remaining <= due_soon_h else "future"
-        result.append(Service(s["name"], remaining, status))
+        result.append(Service(s["name"], s["interval_h"], s["last_h"], remaining, status))
     return sorted(result, key=lambda s: s.remaining_h)
 
 

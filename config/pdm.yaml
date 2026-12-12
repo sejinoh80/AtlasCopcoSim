@@ -15,10 +15,16 @@ time_scale: 1
 # 실물 GA에 연결할 때는 반드시 false로 바꾼다 (원격 기동은 현장 작업자에게 위험).
 allow_control: true
 
-# 개요 화면의 등급 기준과 정비 주기. 모두 임시값이며 아트라스콥코 기준이 아니다.
-overview:
-  uptime_pct: {good: 98, optimal: 99}          # 가용률: 미만이면 낮음 / 이상이면 최적
-  specific_energy_j_l: {optimal: 370, good: 420}  # 비에너지: 이하면 최적 / 이하면 양호
+# 장비 화면에 표시할 이름
+asset: {name: GA VSD, type: 오일 주입식 스크류 컴프레서, id: 시뮬레이터}
+
+# 에너지 화면의 환산 계수. 임시값이므로 실제 전기 요금과 배출 계수로 바꾼다.
+energy: {co2_kg_per_kwh: 0.45, cost_per_kwh: 160, currency: 원}
+
+# 홈 화면의 등급 기준과 정비 주기. 모두 임시값이며 아트라스콥코 기준이 아니다.
+home:
+  uptime_pct: {good: 98, optimal: 99}          # 가용률: good 미만 낮음, optimal 이상 최적
+  specific_energy_j_l: {optimal: 370, good: 420}  # 비에너지: optimal 이하 최적, good 초과 낮음
   max_starts_per_hour: 6                       # 넘으면 잦은 기동으로 안내
   service_due_soon_h: 500                      # 남은 시간이 이보다 적으면 정비 도래
   # 다음 정비 = last_h + interval_h (운전 시간 기준). 정비한 뒤에는 last_h를 고친다.

@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from pdm.analytics import bucketize, find_events, service_status, summarize
+from pdm.analytics import find_events, merge, service_status, summarize
 
 STATES = {0: "정지", 1: "기동", 2: "부하", 3: "무부하", 4: "슬립"}
 
@@ -87,17 +87,14 @@ def test_specific_energy_in_joule_per_litre():
     assert summarize(hour_of_operation(), 5).specific_energy == pytest.approx(6.6 * 60)
 
 
-def test_buckets():
-    b = bucketize(hour_of_operation(), 5, 900)
-    assert list(b["start"]) == [0, 900, 1800, 2700]
-    assert list(b["availability"]) == [1, 1, 1, 1]
-    assert list(b["specific_energy"][:2]) == pytest.approx([360, 360])  # 30 kW / 5 m³/min
-    assert b["specific_energy"][2:].isna().all()  # 토출 없음
-
-
-def test_empty_bucket_is_missing():
-    rows = [(t, 2, 30, 5, 0) for t in (*range(0, 10), *range(100, 110))]
-    assert list(bucketize(frame(rows), 5, 10)["start"]) == [0, 100]
+def test_merge_equals_whole():
+    df = hour_of_operation()
+    whole = summarize(df, 5)
+    merged = merge([summarize(df[df["ts"] <= 1800], 5), summarize(df[df["ts"] >= 1800], 5)])
+    assert merged.hours == pytest.approx(whole.hours)
+    assert merged.state_hours == pytest.approx(whole.state_hours)
+    assert merged.specific_energy == pytest.approx(whole.specific_energy)
+    assert merge([]).availability is None
 
 
 def test_service_status():

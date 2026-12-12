@@ -39,9 +39,23 @@ def read_latest(path: str | Path) -> pd.DataFrame:
     return _query(path, "SELECT * FROM measurements ORDER BY ts DESC LIMIT 1")
 
 
-def read_since(path: str | Path, since_ts: float) -> pd.DataFrame:
-    """since_ts(유닉스 시각) 이후의 측정값."""
-    return _query(path, "SELECT * FROM measurements WHERE ts >= ? ORDER BY ts", (since_ts,))
+def read_first_ts(path: str | Path) -> float | None:
+    """가장 오래된 측정 시각."""
+    value = _query(path, "SELECT MIN(ts) AS ts FROM measurements")["ts"].iloc[0]
+    return None if pd.isna(value) else float(value)
+
+
+def read_since(
+    path: str | Path, since_ts: float, until_ts: float | None = None,
+    columns: tuple[str, ...] | None = None,
+) -> pd.DataFrame:
+    """since_ts 이상 until_ts 미만(유닉스 시각)의 측정값."""
+    selected = ", ".join(f'"{c}"' for c in columns) if columns else "*"
+    return _query(
+        path,
+        f"SELECT {selected} FROM measurements WHERE ts >= ? AND ts < ? ORDER BY ts",
+        (since_ts, float("inf") if until_ts is None else until_ts),
+    )
 
 
 def _query(path: str | Path, sql: str, params: tuple = ()) -> pd.DataFrame:

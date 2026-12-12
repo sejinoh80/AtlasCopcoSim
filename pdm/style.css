@@ -1,13 +1,15 @@
 /* 짙은 남색 배경 위 카드 배치 */
 .stApp { background: linear-gradient(160deg, #0f1820 0%, #15232d 55%, #1d313d 100%); }
 .stAppHeader { background: transparent; }
-.block-container { padding-top: 2.5rem; max-width: 1640px; }
+.block-container { padding: 2.5rem 2.5rem 3rem 124px; max-width: 1760px; }
 
 [class*="st-key-card_"] {
   background: #17252f; border: 1px solid #2c414f; border-radius: 6px; padding: 14px 16px;
 }
-.st-key-card_uptime { background: linear-gradient(180deg, #17384b 0%, #17252f 60%); }
-.st-key-card_energy { background: linear-gradient(180deg, #17402f 0%, #17252f 60%); }
+/* 카드 색은 등급을 따라간다: 최적 초록, 양호 파랑, 낮음 빨강 */
+[class*="_tint_good"] { background: linear-gradient(180deg, #17402f 0%, #17252f 60%); }
+[class*="_tint_info"] { background: linear-gradient(180deg, #17384b 0%, #17252f 60%); }
+[class*="_tint_bad"]  { background: linear-gradient(180deg, #4a1f26 0%, #17252f 60%); }
 .st-key-card_plant { min-height: 570px; }
 .st-key-card_plant img { margin-top: 36px; }
 .st-key-card_events { border-color: #6b4a86; }
@@ -57,3 +59,64 @@
 }
 .ov-legend { text-align: center; font-size: .8rem; color: #f2f6f8; }
 .ov-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 6px 1px 14px; }
+
+/* 왼쪽 아이콘 메뉴 */
+.st-key-nav {
+  position: fixed; left: 0; top: 0; bottom: 0; width: 84px; z-index: 1000000;  /* Streamlit 상단 바보다 위 */
+  padding: 18px 8px; gap: 10px; background: #22343f; overflow-y: auto;
+}
+.st-key-nav button { min-height: 62px; padding: 6px 2px; border-radius: 12px; color: #a9bac5; }
+.st-key-nav button > div, .st-key-nav button > div > span { flex-direction: column; gap: 2px; }
+.st-key-nav button [data-testid="stIconMaterial"] { font-size: 1.6rem; margin: 0; }
+.st-key-nav button p { font-size: .72rem; }
+.st-key-nav button[kind="primary"] {
+  background: linear-gradient(180deg, #45b1f5, #1c7cc4); border: 0; color: #fff;
+}
+
+/* 파란 지표 카드 */
+.ov-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 1100px) { .ov-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ov-metric {
+  border-radius: 8px; padding: 22px 20px; color: #fff;
+  background: linear-gradient(180deg, #0d7fc0 0%, #0a3f94 100%);
+}
+.ov-metric b { display: block; font-size: 1.7rem; line-height: 1.25; }
+.ov-metric span { display: block; font-size: .9rem; margin-top: 4px; }
+.ov-metric small { display: block; font-size: .78rem; margin-top: 8px; color: #dcebf7; }
+
+/* 장비 카드 */
+.ov-asset {
+  border-radius: 10px; padding: 20px 22px; color: #f2f6f8;
+  background: linear-gradient(170deg, #1f303b 0%, #2d5066 100%);
+}
+.ov-asset small, .ov-value small { display: block; font-size: .78rem; color: #c3d1da; }
+.ov-asset-top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ov-asset-name { font-size: 1.9rem; font-weight: 700; margin-top: 14px; }
+.ov-asset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0; }
+.ov-asset-advice { border-top: 1px solid #4a6878; padding-top: 14px; }
+.ov-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 12px; margin-top: 18px; }
+.ov-value { color: #c3d1da; } .ov-value b { font-size: 1.5rem; color: #fff; }
+
+/* 정비 */
+.ov-counts { display: flex; gap: 14px; flex-wrap: wrap; }
+.ov-count {
+  display: flex; align-items: center; gap: 28px; padding: 14px 18px; border-radius: 6px;
+  background: #17252f; border: 1px solid #2c414f; color: #fff; font-size: 1.3rem;
+}
+.ov-table { width: 100%; border-collapse: collapse; color: #f2f6f8; font-size: .92rem; }
+.ov-table th { text-align: left; padding: 12px 14px; background: #22343f; color: #c3d1da; font-weight: 600; }
+.ov-table td { padding: 14px; border-bottom: 1px solid #2c414f; }
+.ov-bar { width: 160px; height: 8px; border-radius: 4px; background: #2c414f; }
+.ov-bar i { display: block; height: 8px; border-radius: 4px; background: #5bd98a; }
+.ov-bar-warn i { background: #f08c2e; } .ov-bar-bad i { background: #e5484d; }
+
+/* 보고서 */
+.st-key-report_daily, .st-key-report_raw { border-radius: 10px; padding: 24px 26px; }
+.st-key-report_daily { background: linear-gradient(180deg, #12804a, #0f5a50); }
+.st-key-report_raw { background: linear-gradient(180deg, #b4501f, #a1303f); }
+.ov-report b { display: block; font-size: 1.4rem; color: #fff; }
+.ov-report span { color: #fff; font-size: .92rem; }
+
+/* 카드 오른쪽 위 이동 버튼 */
+[class*="st-key-open_"] { align-items: flex-end; }
+[class*="st-key-open_"] button { min-height: 1.6rem; padding: 0 4px; color: #c3d1da; }
