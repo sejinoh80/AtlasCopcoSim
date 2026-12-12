@@ -9,7 +9,7 @@ from common.config import ROOT
 from common.register_map import RegisterMap
 from pdm.collector import Collector
 from pdm.commander import send_run_command
-from pdm.storage import Storage, read_since
+from pdm.storage import Storage, read_latest, read_since
 from simulator.modbus_server import RegisterServer
 from tests.test_register_map import VALUES
 
@@ -55,6 +55,7 @@ def test_modbus_to_storage(tmp_path):
     df = read_since(db, 0)
     assert list(df["motor_speed"]) == [3210, 1500]
     assert list(read_since(db, 1.5)["ts"]) == [2.0]
+    assert list(read_latest(db)["ts"]) == [2.0]
 
 
 def test_run_command_over_modbus():

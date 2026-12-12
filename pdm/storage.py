@@ -34,12 +34,20 @@ class Storage:
         self._db.close()
 
 
+def read_latest(path: str | Path) -> pd.DataFrame:
+    """가장 최근 측정값 한 행. 데이터가 없으면 빈 표."""
+    return _query(path, "SELECT * FROM measurements ORDER BY ts DESC LIMIT 1")
+
+
 def read_since(path: str | Path, since_ts: float) -> pd.DataFrame:
-    """since_ts(유닉스 시각) 이후의 측정값. 저장소를 읽기 전용으로 연다."""
+    """since_ts(유닉스 시각) 이후의 측정값."""
+    return _query(path, "SELECT * FROM measurements WHERE ts >= ? ORDER BY ts", (since_ts,))
+
+
+def _query(path: str | Path, sql: str, params: tuple = ()) -> pd.DataFrame:
+    """저장소를 읽기 전용으로 열어 조회한다."""
     db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     try:
-        return pd.read_sql_query(
-            "SELECT * FROM measurements WHERE ts >= ? ORDER BY ts", db, params=(since_ts,)
-        )
+        return pd.read_sql_query(sql, db, params=params)
     finally:
         db.close()

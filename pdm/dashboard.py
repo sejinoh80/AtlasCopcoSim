@@ -15,7 +15,7 @@ from common.config import ROOT, load_yaml  # noqa: E402
 from common.register_map import RegisterMap  # noqa: E402
 from pdm.analytics import Summary, find_events, summarize  # noqa: E402
 from pdm.commander import send_run_command  # noqa: E402
-from pdm.storage import read_since  # noqa: E402
+from pdm.storage import read_latest, read_since  # noqa: E402
 
 LINE_COLOR = "#2a78d6"
 MAX_POINTS = 1200
@@ -35,6 +35,12 @@ WINDOWS = {"5분": 300, "30분": 1800, "2시간": 7200, "24시간": 86400}
 cfg = load_yaml("pdm.yaml")
 regmap = RegisterMap.load()
 db_path = ROOT / cfg["database"]
+
+CONTROL_CSS = """<style>
+.st-key-controls button { min-height: 4.5rem; }
+.st-key-controls button p { font-size: 1.75rem; font-weight: 600; }
+.st-key-controls button [data-testid="stIconMaterial"] { font-size: 2rem; }
+</style>"""
 
 
 def line_chart(df: pd.DataFrame, name: str) -> alt.LayerChart:
@@ -160,16 +166,6 @@ def local_time(ts: pd.Series) -> pd.Series:
     return pd.to_datetime(ts, unit="s", utc=True).dt.tz_convert(datetime.now().astimezone().tzinfo)
 
 
-st.set_page_config(page_title="Atlas Copco GA VSD 모니터", layout="wide")
-st.title("Atlas Copco GA VSD 모니터")
-with st.container(horizontal=True, vertical_alignment="bottom"):
-    window = st.segmented_control("표시 구간", list(WINDOWS), default="5분") or "5분"
-    time_scale = st.number_input(
-        "시간 배속", min_value=0.1, value=float(cfg.get("time_scale", 1)), format="%g", width=140,
-        help="시뮬레이터의 --speed와 같은 값으로 맞추세요. 가동·에너지 집계에 쓰입니다. 실물 GA는 1입니다.",
-    )
-
-
 def request_run(run: bool) -> None:
     """버튼 콜백: 명령을 보내고, 운전 상태로 확인될 때까지 대기 중으로 표시한다."""
     st.session_state.pop("command_error", None)
@@ -182,8 +178,13 @@ def request_run(run: bool) -> None:
         st.session_state["pending"] = (run, time.time())
 
 
-def controls(state: int, ts: float) -> None:
+@st.fragment(run_every=2)
+def controls() -> None:
     """ON/OFF 버튼. 결과는 명령값이 아니라 수집된 운전 상태로 판단한다."""
+    latest = read_latest(db_path) if db_path.exists() else pd.DataFrame()
+    if latest.empty:
+        return
+    state, ts = int(latest["state"].iloc[0]), latest["ts"].iloc[0]
     pending = st.session_state.get("pending")
     if pending and ts > pending[1] and (state == ALARM or (state != STOPPED) == pending[0]):
         st.session_state.pop("pending")
@@ -196,20 +197,23 @@ def controls(state: int, ts: float) -> None:
         pending = None
 
     running = pending[0] if pending else state not in (STOPPED, ALARM)
-    with st.container(horizontal=True, vertical_alignment="center"):
-        st.button(
-            "ON", key="run_on", icon=":material/play_arrow:",
+    with st.container(key="controls"):
+        on_col, off_col = st.columns(2)
+        on_col.button(
+            "ON", key="run_on", icon=":material/play_arrow:", width="stretch",
             disabled=running or state == ALARM, on_click=request_run, args=(True,),
         )
         # 명령을 보낼 때마다 key를 바꿔 열려 있던 확인 창을 닫는다.
         popover_key = f"stop_{st.session_state.get('commands_sent', 0)}"
-        with st.popover("OFF", icon=":material/stop:", disabled=not running, key=popover_key):
+        with off_col.popover(
+            "OFF", icon=":material/stop:", width="stretch", disabled=not running, key=popover_key
+        ):
             st.write("컴프레서를 정지할까요? 로깅은 계속됩니다.")
             st.button("정지", key="run_off", type="primary", on_click=request_run, args=(False,))
-        if pending:
-            st.caption(f"{'ON' if pending[0] else 'OFF'} 명령 전송됨, 운전 상태 확인 중…")
-        elif state == ALARM:
-            st.caption("알람 상태에서는 조작할 수 없습니다.")
+    if pending:
+        st.caption(f"{'ON' if pending[0] else 'OFF'} 명령 전송됨, 운전 상태 확인 중…")
+    elif state == ALARM:
+        st.caption("알람 상태에서는 조작할 수 없습니다.")
     if error := st.session_state.get("command_error"):
         st.error(error)
 
@@ -232,9 +236,6 @@ def live() -> None:
         code = int(last["fault_code"])
         st.error(f"경고·고장 {code}: {regmap.fault_codes.get(code, '알 수 없는 코드')}")
 
-    if cfg.get("allow_control", False):
-        controls(int(last["state"]), last["ts"])
-
     cols = st.columns(len(TILES) + 2)
     cols[0].metric("운전 상태", regmap.state_codes.get(int(last["state"]), "알 수 없음"))
     for col, name in zip(cols[1:], TILES):
@@ -250,5 +251,20 @@ def live() -> None:
     with trend_tab:
         trend_view(df)
 
+
+st.set_page_config(page_title="Atlas Copco GA VSD 모니터", layout="wide")
+title_col, control_col = st.columns([3, 2], vertical_alignment="center")
+title_col.title("Atlas Copco GA VSD 모니터")
+if cfg.get("allow_control", False):
+    st.html(CONTROL_CSS)
+    with control_col:
+        controls()
+
+with st.container(horizontal=True, vertical_alignment="bottom"):
+    window = st.segmented_control("표시 구간", list(WINDOWS), default="5분") or "5분"
+    time_scale = st.number_input(
+        "시간 배속", min_value=0.1, value=float(cfg.get("time_scale", 1)), format="%g", width=140,
+        help="시뮬레이터의 --speed와 같은 값으로 맞추세요. 가동·에너지 집계에 쓰입니다. 실물 GA는 1입니다.",
+    )
 
 live()
