@@ -128,6 +128,7 @@ AtlasCopcoSim/
   pdm/             # collector.py, storage.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
     views/         # 대시보드 화면별 코드
   tests/
+  docs/            # README용 그림 (architecture.svg)
   data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨)
 ```
 

@@ -1,0 +1,215 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1020" font-size="16" fill="#f2f6f8"
+     font-family="'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif">
+  <title>AtlasCopcoSim 아키텍처</title>
+  <desc>시뮬레이터가 GA 75 VSD+와 그 컨트롤러 Elektronikon을 흉내 내고, 예지보전 시스템의 수집기와 대시보드가 Modbus TCP로 연결된다. 예지보전 시스템은 공장 안의 PC에 설치된다고 가정하며, 지금은 모두 한 PC에서 실행한다.</desc>
+  <defs>
+    <marker id="blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#4db5f5"/></marker>
+    <marker id="orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#f6a04d"/></marker>
+    <marker id="red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#f2777b"/></marker>
+    <marker id="gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#a9bac5"/></marker>
+    <linearGradient id="navy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#737b8d"/><stop offset="1" stop-color="#5b6478"/></linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4b5263"/><stop offset="1" stop-color="#5d6577"/></linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2="1" y2="0.3"><stop offset="0" stop-color="#e6e8ea"/><stop offset="1" stop-color="#cfd2d6"/></linearGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9bfca"/><stop offset="1" stop-color="#626c83"/></linearGradient>
+    <linearGradient id="key" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b929a"/><stop offset="1" stop-color="#a3a9b0"/></linearGradient>
+    <pattern id="mesh" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#20252f"/><path d="M0 0 L12 12 M12 0 L0 12" stroke="#4b5263" stroke-width="2"/></pattern>
+  </defs>
+  <rect width="1000" height="1020" rx="12" fill="#111b24"/>
+
+  <!-- 시뮬레이터 -->
+  <rect x="20" y="20" width="960" height="580" rx="10" fill="#1c2c38" stroke="#3a5363"/>
+  <text x="42" y="54" font-size="21" font-weight="700">시뮬레이터</text>
+  <text x="158" y="54" fill="#a9bac5">가짜 GA 75 VSD+. 나중에 실물로 바꿔 연결할 자리</text>
+  <rect x="648" y="33" width="312" height="32" rx="16" fill="#f2b632"/>
+  <text x="804" y="55" text-anchor="middle" font-weight="700" fill="#1c2c38">시뮬레이션: 모두 한 PC에서 실행</text>
+
+  <!-- 입력 -->
+  <rect x="400" y="80" width="200" height="58" rx="6" fill="#4a2c30" stroke="#e5484d"/>
+  <text x="500" y="104" text-anchor="middle" font-weight="700">고장 주입기</text>
+  <text x="500" y="126" text-anchor="middle" font-size="15" fill="#e3c3c5">필터·쿨러·베어링·오일</text>
+  <rect x="750" y="80" width="200" height="58" rx="6" fill="#22323f" stroke="#5d7585"/>
+  <text x="850" y="104" text-anchor="middle" font-weight="700">운전 시나리오</text>
+  <text x="850" y="126" text-anchor="middle" font-size="15" fill="#a9bac5">공기 수요, 주위 온도</text>
+  <path d="M850 138 V282" stroke="#a9bac5" stroke-width="3" marker-end="url(#gray)"/>
+
+  <!-- GA 75 VSD+ : 컨트롤러와 기계가 한 몸. 생김새는 GA 7-75 VSD+ 브로셔(2935 0981 44)를 참고해 새로 그렸다 (로고 제외) -->
+  <rect x="40" y="160" width="570" height="420" rx="8" fill="#16232d" stroke="#f2b632" stroke-width="2.5"/>
+  <text x="60" y="191" font-size="20" font-weight="700" fill="#f2b632">GA 75 VSD+</text>
+
+  <!-- 컴프레서 본체: 브로셔 사진의 좌표(가로 95~667, 세로 62~902)로 그리고 줄인다 -->
+  <g transform="translate(369 190.6) scale(0.345)">
+    <path d="M95 83 L300 62 L664 76 L500 102 Z" fill="#f3f4f5"/>
+    <path d="M95 83 L114 85 V799 L97 797 Z" fill="#4f586b"/>
+    <path d="M114 85 L252 96 V814 L114 799 Z" fill="url(#navy)"/>
+    <path d="M252 96 L482 102 V846 L252 814 Z" fill="url(#silver)"/>
+    <path d="M482 102 H500 L504 850 L482 846 Z" fill="#6b7387"/>
+    <path d="M500 102 L664 76 L667 755 L504 850 Z" fill="url(#side)"/>
+    <path d="M330 130 V822" stroke="#bcc0c5" stroke-width="3"/>
+    <path d="M558 96 V350 M576 570 V804" stroke="#424959" stroke-width="3"/>
+    <path d="M97 797 L504 850 V902 L97 842 Z" fill="#545d70"/>
+    <path d="M504 850 L667 755 V798 L504 902 Z" fill="#454c5c"/>
+    <path d="M520 858 L549 841 V867 L520 884 Z M628 786 L653 771 V797 L628 812 Z" fill="#11151c"/>
+    <circle cx="291" cy="114" r="8" fill="#20252f"/><circle cx="595" cy="105" r="5" fill="#20252f"/>
+    <path d="M533 363 L658 325 V502 L570 539 V425 L533 437 Z" fill="url(#mesh)"/>
+    <path d="M551 671 L567 663 V806 L551 815 Z" fill="#20252f"/>
+    <path d="M551 705 L567 697 M551 741 L567 733 M551 777 L567 769" stroke="#5d6577" stroke-width="5"/>
+    <circle cx="518" cy="468" r="12" fill="#c9cdd2" stroke="#2b303b" stroke-width="4"/>
+    <!-- 본체에 달린 컨트롤러와 비상정지 버튼 -->
+    <path d="M350 285 L468 290 V439 L350 430 Z" fill="#f4f5f6"/>
+    <path d="M356 291 L463 296 V433 L356 424 Z" fill="#1d1f22"/>
+    <path d="M371 307 L449 311 V382 L371 377 Z" fill="#dfe2e5"/>
+    <path d="M371 360 L449 364 V382 L371 377 Z" fill="#969da5"/>
+    <path d="M392 317 L427 319 V350 L392 348 Z" fill="#58b9d8" stroke="#1d1f22" stroke-width="3"/>
+    <path d="M433 319 L449 320 V327 L433 326 Z" fill="#f2cf1d"/>
+    <circle cx="412" cy="407" r="14" fill="#f2cf1d"/><circle cx="410" cy="407" r="9" fill="#e0332f"/>
+    <!-- 기종 표시 -->
+    <path d="M363 648 L445 657 V802 L363 790 Z" fill="url(#badge)"/>
+    <text transform="matrix(1 0.1 0 1 367 722)" font-size="86" font-weight="700" fill="#f3f4f5" font-family="Arial, sans-serif">G</text>
+    <text transform="translate(470 806) rotate(-90)" font-size="27" font-weight="700" fill="#5b6478" font-family="Arial, sans-serif">GA75VSD+</text>
+  </g>
+  <text x="500" y="536" text-anchor="middle" font-weight="700">컴프레서 본체</text>
+  <text x="500" y="559" text-anchor="middle" font-size="15" fill="#a9bac5">모터, 스크류, 오일, 쿨러</text>
+
+  <!-- Elektronikon -->
+  <rect x="56" y="206" width="242" height="358" rx="6" fill="#0f1820" stroke="#2f9bea" stroke-width="2"/>
+  <text x="74" y="232" font-size="18" font-weight="700" fill="#6cc0fa">Elektronikon</text>
+  <text x="280" y="232" text-anchor="end" font-size="15" fill="#a9bac5">컨트롤러</text>
+
+  <!-- 본체의 컨트롤러를 확대한 표시 -->
+  <path d="M279 246 L490 289 V342 L279 412 Z" fill="#6cc0fa" fill-opacity="0.16"/>
+  <path d="M279 246 L490 289 M279 412 L490 342" stroke="#6cc0fa" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <path d="M490 289 L531 291 V343 L490 340 Z" fill="none" stroke="#6cc0fa" stroke-width="2.5"/>
+
+  <!-- 컨트롤러 확대: 가로 527, 세로 435 좌표로 그리고 줄인다 -->
+  <g transform="translate(74 244) scale(0.391)">
+    <rect width="527" height="435" rx="20" fill="#303336"/>
+    <path d="M0 288 H527" stroke="#17191b" stroke-width="4"/>
+    <rect x="54" y="42" width="412" height="350" rx="12" fill="#17191b"/>
+    <path d="M66 62 q0 -7 7 -7 H453 q7 0 7 7 V285 H66 Z" fill="#dcdfe3"/>
+    <path d="M66 291 H460 L465 380 q0 7 -7 7 H70 q-7 0 -7 -7 Z" fill="url(#key)"/>
+    <!-- 화면 -->
+    <rect x="110" y="86" width="236" height="176" fill="#17191b"/>
+    <rect x="117" y="93" width="222" height="162" fill="#f4fbfd"/>
+    <path d="M117 93 H339 V141 H117 Z" fill="#8fd9ec"/>
+    <path d="M117 226 H339 V255 H117 Z" fill="#8fd9ec"/>
+    <rect x="122" y="229" width="78" height="23" fill="#c9eef7" stroke="#2f8fb0" stroke-width="2"/>
+    <text x="228" y="130" text-anchor="middle" font-size="37" font-weight="700" fill="#12303c">7.0 bar</text>
+    <text x="228" y="196" text-anchor="middle" font-size="37" font-weight="700" fill="#12303c">65 °C</text>
+    <!-- 표시등: 경고, 정비, 자동 운전, 전원 -->
+    <path d="M374 91 H460 V113 H374 Z" fill="#f2cf1d"/>
+    <circle cx="386" cy="102" r="13" fill="#f2cf1d" stroke="#222" stroke-width="4"/>
+    <path d="M386 95 V104 M386 107 V110" stroke="#222" stroke-width="4"/>
+    <path d="M378 137 L394 153" stroke="#222" stroke-width="7" stroke-linecap="round"/><circle cx="377" cy="136" r="7" fill="none" stroke="#222" stroke-width="5"/>
+    <path d="M376 197 A11 11 0 1 1 387 203" fill="none" stroke="#222" stroke-width="5"/><path d="M369 195 L383 195 L375 206 Z" fill="#222"/>
+    <path d="M390 224 L378 240 H386 L382 254 L395 236 H387 Z" fill="#222"/>
+    <circle cx="428" cy="102" r="7" fill="#fff3a8"/><circle cx="428" cy="146" r="6" fill="#c3c8cd"/><circle cx="428" cy="192" r="6" fill="#5bd98a"/><circle cx="428" cy="238" r="7" fill="#f2b632"/>
+    <!-- 버튼: 기동, 정지, 방향, 확인, 취소 -->
+    <path d="M98 304 H112 L138 338 L112 372 H98 Z" fill="#fff"/><path d="M115 328 V348" stroke="#7d858e" stroke-width="5"/>
+    <circle cx="163" cy="338" r="8" fill="none" stroke="#fff" stroke-width="5"/>
+    <path d="M226 298 L250 326 H278 L302 298 M226 378 L250 350 H278 L302 378" fill="none" stroke="#737b84" stroke-width="4"/>
+    <path d="M264 304 L272 318 H256 Z M264 372 L272 358 H256 Z M220 338 L234 330 V346 Z M308 338 L294 330 V346 Z" fill="#fff"/>
+    <path d="M352 372 L372 366 L426 300" fill="none" stroke="#737b84" stroke-width="4"/>
+    <path d="M384 314 V322 H370 M376 316 L369 322 L376 328" fill="none" stroke="#fff" stroke-width="4"/>
+    <path d="M406 348 L418 360 M418 348 L406 360" stroke="#fff" stroke-width="5"/>
+  </g>
+
+  <rect x="72" y="424" width="210" height="60" rx="5" fill="#22323f"/>
+  <text x="84" y="448" font-weight="700">제어·보호</text>
+  <text x="84" y="471" font-size="15" fill="#c9d5dc">회전수 조절, 과열 시 정지</text>
+  <rect x="72" y="492" width="210" height="60" rx="5" fill="#17425f"/>
+  <text x="84" y="516" font-weight="700">통신</text>
+  <text x="84" y="539" font-size="15" fill="#d3e6f2">Modbus TCP 서버</text>
+
+  <!-- 컨트롤러 <-> 본체 -->
+  <text x="350" y="435" text-anchor="middle" font-size="15">회전수 지시</text>
+  <path d="M302 446 H394" stroke="#f6a04d" stroke-width="3" marker-end="url(#orange)"/>
+  <path d="M397 470 H306" stroke="#4db5f5" stroke-width="3" marker-end="url(#blue)"/>
+  <text x="350" y="493" text-anchor="middle" font-size="15">센서 값</text>
+
+  <!-- 공기 배관 -->
+  <path d="M599 405 H680 M760 405 H800" stroke="#0a9bd6" stroke-width="13"/>
+  <path d="M500 138 V206" stroke="#a9bac5" stroke-width="3" marker-end="url(#gray)"/>
+
+  <!-- 리시버 탱크 -->
+  <g transform="translate(187 174.4) scale(1.3)">
+    <path d="M384 230 L376 252 M436 230 L444 252" stroke="#a9b6bf" stroke-width="7"/>
+    <rect x="370" y="92" width="80" height="140" rx="34" fill="#a9b6bf"/>
+    <rect x="382" y="104" width="12" height="116" rx="6" fill="#d5dde2"/>
+    <circle cx="410" cy="76" r="15" fill="#0f1820" stroke="#a9b6bf" stroke-width="3"/>
+    <path d="M410 76 L418 68" stroke="#e5484d" stroke-width="3"/>
+  </g>
+  <text x="720" y="536" text-anchor="middle" font-weight="700">리시버 탱크</text>
+  <text x="720" y="559" text-anchor="middle" font-size="15" fill="#a9bac5">압축 공기 저장</text>
+
+  <!-- 공장 -->
+  <g transform="translate(99.2 214.5) scale(1.15)">
+    <path d="M600 250 V108 L648 78 V108 L696 78 V108 L744 78 V250 Z" fill="#7b8a96"/>
+    <path d="M620 140 h26 v22 h-26z M662 140 h26 v22 h-26z M704 140 h26 v22 h-26z M620 195 h26 v22 h-26z M662 195 h26 v22 h-26z M704 195 h26 v22 h-26z" fill="#22323f"/>
+  </g>
+  <text x="888" y="536" text-anchor="middle" font-weight="700">공장</text>
+  <text x="888" y="559" text-anchor="middle" font-size="15" fill="#a9bac5">공기 사용</text>
+
+  <!-- 공장 창문에서 예지보전 시스템 전체(초록 테두리)로 투영: 설치 위치 표시. 통신선이 아니므로 Modbus TCP 띠 뒤로 지나간다 -->
+  <path d="M909 439 H939 V464 H909 Z" fill="#5bd98a"/>
+  <g><path d="M909 464 L662 760 H970 L939 464 Z" fill="#5bd98a" fill-opacity="0.10"/>
+  <path d="M909 464 L662 760 M939 464 L970 760" stroke="#5bd98a" stroke-width="1.5" stroke-dasharray="5 4"/></g>
+  <g transform="translate(0 120)">
+  <!-- Modbus TCP -->
+  <rect x="20" y="500" width="960" height="52" rx="26" fill="#2f9bea"/>
+  <text x="272" y="533" font-size="21" font-weight="700" fill="#fff">Modbus TCP</text>
+  <text x="412" y="532" fill="#fff">두 시스템을 잇는 유일한 통로</text>
+  <text x="664" y="532" fill="#fff">개발용 포트 5020</text>
+
+  <!-- 예지보전 시스템 -->
+  <rect x="20" y="640" width="960" height="240" rx="10" fill="#1c3036" stroke="#5bd98a" stroke-width="2.5"/>
+  <text x="152" y="674" font-size="21" font-weight="700">예지보전 시스템</text>
+  <text x="322" y="673" font-weight="700" fill="#5bd98a">공장 안의 PC에 설치 (가정)</text>
+  </g>
+
+  <!-- 측정값, 명령 -->
+  <path d="M130 552 V814" stroke="#111b24" stroke-width="9"/>
+  <path d="M130 552 V814" stroke="#4db5f5" stroke-width="4" marker-end="url(#blue)"/>
+  <path d="M602 810 V726 H250 V558" stroke="#111b24" stroke-width="9" fill="none"/>
+  <path d="M602 810 V726 H250 V558" stroke="#f6a04d" stroke-width="4" fill="none" marker-end="url(#orange)"/>
+  <text x="142" y="702" font-weight="700" fill="#6cc0fa">측정값</text>
+  <text x="142" y="724" font-size="15" fill="#a9bac5">1초마다 읽기</text>
+  <text x="268" y="712" font-weight="700" fill="#f6a04d">운전 ON/OFF 명령</text>
+  <path d="M640 810 V109 H608" stroke="#111b24" stroke-width="9" fill="none"/>
+  <path d="M640 810 V109 H608" stroke="#f2777b" stroke-width="4" fill="none" marker-end="url(#red)"/>
+  <text x="626" y="695" text-anchor="end" font-weight="700" fill="#f2777b">고장 시험 명령</text>
+  <text x="626" y="716" text-anchor="end" font-size="15" fill="#a9bac5">시뮬레이터 전용</text>
+  <text x="826" y="706" text-anchor="middle" font-weight="700" fill="#5bd98a">공장 안의 PC를 확대한 모습</text>
+  <text x="826" y="729" text-anchor="middle" font-size="15" fill="#a9bac5">위치 표시이며 통신선이 아님</text>
+
+  <g transform="translate(0 120)">
+  <!-- 수집기, 저장소 -->
+  <rect x="50" y="700" width="160" height="84" rx="6" fill="#22323f" stroke="#5d7585"/>
+  <text x="130" y="737" text-anchor="middle" font-size="18" font-weight="700">수집기</text>
+  <text x="130" y="761" text-anchor="middle" font-size="15" fill="#a9bac5">물리 단위로 환산</text>
+  <path d="M210 742 H276" stroke="#4db5f5" stroke-width="4" marker-end="url(#blue)"/>
+  <path d="M284 712 v62 c0 18 130 18 130 0 v-62" fill="#22323f" stroke="#5d7585"/>
+  <ellipse cx="349" cy="712" rx="65" ry="13" fill="#2f4555" stroke="#5d7585"/>
+  <text x="349" y="750" text-anchor="middle" font-size="18" font-weight="700">저장소</text>
+  <text x="349" y="773" text-anchor="middle" font-size="15" fill="#a9bac5">SQLite</text>
+  <path d="M416 742 H572" stroke="#4db5f5" stroke-width="4" marker-end="url(#blue)"/>
+
+  <!-- 예정 -->
+  <rect x="284" y="812" width="222" height="50" rx="6" fill="none" stroke="#a9bac5" stroke-width="2" stroke-dasharray="7 6"/>
+  <text x="395" y="843" text-anchor="middle" fill="#c9d5dc">이상탐지·RUL 모델 (예정)</text>
+  <path d="M349 789 V806" stroke="#a9bac5" stroke-width="3" stroke-dasharray="5 4"/>
+  <path d="M508 837 H572" stroke="#a9bac5" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#gray)"/>
+
+  <!-- 대시보드 -->
+  <rect x="580" y="696" width="380" height="166" rx="8" fill="#0f1820" stroke="#5d7585" stroke-width="2"/>
+  <text x="598" y="725" font-size="18" font-weight="700">대시보드</text>
+  <rect x="838" y="708" width="50" height="24" rx="4" fill="#2f9bea"/>
+  <text x="863" y="726" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">ON</text>
+  <rect x="894" y="708" width="50" height="24" rx="4" fill="#2c414f"/>
+  <text x="919" y="726" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">OFF</text>
+  <rect x="596" y="742" width="168" height="66" rx="4" fill="#1c2c38"/>
+  <path d="M606 794 L628 778 L650 784 L672 760 L694 766 L716 752 L738 764 L754 757" stroke="#4db5f5" stroke-width="3" fill="none"/>
+  <rect x="776" y="742" width="168" height="66" rx="4" fill="#1c2c38"/>
+  <path d="M794 800 V776 M814 800 V764 M834 800 V770 M854 800 V754 M874 800 V760 M894 800 V768 M914 800 V756 M932 800 V774" stroke="#5bd98a" stroke-width="9"/>
+  <text x="770" y="842" text-anchor="middle" font-size="15" fill="#c9d5dc">상태, 추세, 에너지, 정비, 고장 시험 화면</text>
+  </g>
+</svg>

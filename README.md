@@ -4,6 +4,27 @@ GA VSD 컴프레서 시뮬레이터(GA 75 VSD+ 기준)와 예지보전(PdM) 파�
 
 정상 운전, 고장 주입, GA 75 VSD+ 보정까지 구현되어 있다. 이상탐지·RUL 모델은 아직 없다. 단계별 현황은 CLAUDE.md의 "진행 상황" 참고.
 
+## 아키텍처
+
+![GA 75 VSD+와 컨트롤러 Elektronikon을 흉내 낸 시뮬레이터가 Modbus TCP를 거쳐 예지보전 시스템의 수집기·대시보드와 연결된 구조](docs/architecture.svg)
+
+컴프레서와 컨트롤러의 생김새는 [GA 7-75 VSD+ 브로셔](https://www.atlascopco.com/content/dam/atlas-copco/compressor-technique/industrial-air/documents/brochures/air-compressors/oil-lubricated/GA7-75VSDplus_antwerp_leaflet_EN_2935098144.pdf)를 참고해 새로 그렸다. 화면의 값은 예시다.
+
+| 구성 요소 | 역할 | 코드 |
+|---|---|---|
+| GA 75 VSD+ | 공기를 압축하는 컴프레서. 시뮬레이터가 본체의 압력·온도·전력 등을 계산한다 | `simulator/physics.py` |
+| Elektronikon | GA 75 VSD+에 들어 있는 컨트롤러. 압력에 맞춰 회전수를 정하고, 과열되면 멈추고, 외부와 통신한다 | `simulator/controller.py`, `simulator/modbus_server.py` |
+| Modbus TCP | 시뮬레이터와 예지보전 시스템을 잇는 통신 방식. 실행 중 데이터는 모두 이 길로만 오간다 | `config/register_map.yaml` |
+| 수집기, 저장소 | 1초마다 측정값을 읽어 SQLite에 쌓는다 | `pdm/collector.py`, `pdm/storage.py` |
+| 대시보드 | 저장된 측정값을 보여주고, 운전 ON/OFF와 고장 시험 명령을 보낸다 | `pdm/dashboard.py`, `pdm/views/` |
+
+- **측정값(파란 선):** 대시보드는 컴프레서에서 직접 읽지 않고, 수집기가 저장한 값을 보여준다.
+- **명령(주황·빨간 선):** 저장소를 거치지 않고 Modbus TCP로 바로 보낸다. 고장 시험 명령은 시뮬레이터에만 있는 가상 장치가 받는다.
+- **회색 점선:** 이상탐지·RUL 모델은 아직 구현하지 않았다.
+- **초록 테두리와 점선:** 공장 안의 PC를 확대한 것으로, 설치 위치를 나타내며 통신선이 아니다. 실물에서는 수집기, 저장소, 대시보드를 모두 이 PC에 설치한다고 가정한다. 컴프레서와 리시버 탱크도 같은 공장 안에 있다.
+
+지금은 시뮬레이션이라 컴프레서와 공장은 계산으로 흉내 낸 것이고, 모든 프로그램이 한 PC에서 실행된다. 수집기와 대시보드는 실물 GA에도 쓸 프로그램이다.
+
 ## 실행
 
 ```bash
