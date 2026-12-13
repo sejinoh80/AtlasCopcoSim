@@ -6,6 +6,8 @@
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
 from simulator.controller import Command
 from simulator.faults import Wear
 
@@ -54,15 +56,12 @@ class Compressor:
         return m["fad_max_m3min"] * max(flow, 0.0)
 
     def full_load_power(self, speed: float, pressure: float) -> float:
-        """흡입 밸브가 완전히 열렸을 때의 소비 전력 [kW]."""
-        m, p = self.cfg["machine"], self.cfg["power"]
-        ratio = speed / m["max_speed_rpm"]
-        ref = m["reference_pressure_bar"]
-        specific = p["specific_power_min"] * (
-            1 + p["specific_power_curvature"] * (ratio - p["specific_power_opt_ratio"]) ** 2
-        )
-        pressure_factor = 1 + p["pressure_sensitivity"] * (pressure - ref)
-        return specific * self.full_load_fad(speed, ref) * max(pressure_factor, 0.3)
+        """흡입 밸브가 완전히 열렸을 때의 소비 전력 [kW]. 성능표의 측정점 사이는 직선으로 잇는다."""
+        p = self.cfg["power"]
+        ref = self.cfg["machine"]["reference_pressure_bar"]
+        flows, powers = zip((0.0, 0.0), *p["performance"])
+        power = float(np.interp(self.full_load_fad(speed, ref), flows, powers))
+        return power * max(1 + p["pressure_sensitivity"] * (pressure - ref), 0.3)
 
     def step(self, cmd: Command, demand: float, ambient: float, dt: float) -> None:
         m, p = self.cfg["machine"], self.cfg["power"]

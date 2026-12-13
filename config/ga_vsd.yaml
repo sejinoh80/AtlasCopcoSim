@@ -1,38 +1,50 @@
-# 37 kW급 GA VSD를 흉내 낸 파라미터.
-# 데이터시트 값이 아니라 그럴듯한 추정치다 (2단계에서 데이터시트로 보정).
+# GA 75 VSD+ (75 kW, 공랭식, 7 bar)를 흉내 낸 파라미터.
+#
+# [자료]가 붙은 값은 공개 자료에서 가져왔고, 나머지는 그럴듯한 추정치다.
+#   [성능표] CAGI Compressor Data Sheet, GA75VSD+ Air-cooled, 102 psig (2020-11-30)
+#            https://www.atlascopco.com/en-us/compressors/cagi-data-sheets
+#   [브로슈어] GA 7-75 VSD+ leaflet 2935 0981 44, 7 bar(e)에서 27~225 l/s
+#   [설명서] GA 37-75 VSD+ Instruction book 9095 1100 22 의 공장 설정값
+#   [회전수] GA 75 VSD+ 설명서 사본의 검색 발췌. 원문을 확인하지 못했으므로 실물 자료로 다시 확인한다.
 
 machine:
-  min_speed_rpm: 900
-  max_speed_rpm: 4000
-  speed_ramp_rpm_s: 150          # 회전수 변화율 한계
-  fad_max_m3min: 6.9             # 최대 회전수, 기준 압력에서의 토출량
-  leakage_fraction: 0.05         # 내부 누설 (저속에서 체적효율 저하)
+  model: GA 75 VSD+
+  min_speed_rpm: 850             # [회전수]
+  max_speed_rpm: 6450            # [회전수]
+  speed_ramp_rpm_s: 240          # 회전수 변화율 한계
+  fad_max_m3min: 13.49           # [성능표] 최대 회전수, 기준 압력에서의 토출량 (476.4 acfm)
+  leakage_fraction: 0.0134       # 최저 회전수에서 [성능표]의 최소 토출량 1.62 m³/min이 되는 내부 누설
   reference_pressure_bar: 7.0
 
 power:
-  specific_power_min: 5.7        # 최적 회전수에서의 비동력 [kW/(m³/min)]
-  specific_power_opt_ratio: 0.6  # 비동력이 최소가 되는 회전수 비
-  specific_power_curvature: 0.6
-  pressure_sensitivity: 0.07     # 1 bar당 동력 증가율
+  # [성능표] 부하 운전 성능 [토출량 m³/min, 소비 전력 kW]. 팬과 인버터를 포함한 패키지 전체 값.
+  # 성능표의 acfm을 m³/min으로 바꿨다 (1 acfm = 0.0283168 m³/min).
+  performance:
+    - [1.62, 14.9]
+    - [2.48, 19.4]
+    - [4.05, 27.6]
+    - [6.20, 39.3]
+    - [13.49, 83.7]
+  pressure_sensitivity: 0.065    # 1 bar당 동력 증가율. [성능표]의 102 psig와 138 psig 비교
   unload_power_fraction: 0.55    # 같은 회전수 부하 동력 대비 무부하 동력
   standby_power_kw: 0.05
   voltage_v: 400
   power_factor: 0.95
   magnetizing_current_a: 12
 
-thermal:
-  heat_capacity_kj_k: 190        # 오일 + 금속
-  cooler_ua_kw_k: 1.8            # 냉각팬이 돌 때 쿨러 열전달
-  ambient_loss_kw_k: 0.03        # 외함 자연 방열
+thermal:                         # 정상 온도 자료가 없어 37 kW급 추정치를 출력에 비례해 키웠다
+  heat_capacity_kj_k: 370        # 오일 + 금속
+  cooler_ua_kw_k: 3.5            # 냉각팬이 돌 때 쿨러 열전달
+  ambient_loss_kw_k: 0.05        # 외함 자연 방열
   valve_open_start_c: 50         # 오일 온도 조절 밸브 열림 시작
   valve_open_full_c: 62          # 완전 열림
   valve_tau_s: 20
-  oil_flow_capacity_kw_k: 2.0    # 기준 압력에서의 오일 유량 × 비열
+  oil_flow_capacity_kw_k: 3.9    # 기준 압력에서의 오일 유량 × 비열
   element_tau_s: 25
   element_tau_stopped_s: 400
 
 pneumatic:
-  receiver_volume_m3: 4.0
+  receiver_volume_m3: 8.0
   initial_pressure_bar: 5.5
   separator_dp_bar: 0.25         # 최대 유량에서 오일 분리기 차압
   oil_circuit_dp_bar: 0.6        # 오일 필터·쿨러 차압
@@ -46,20 +58,20 @@ vibration:
   load_gain_mm_s: 0.3
 
 controller:
-  pressure_setpoint_bar: 7.0
-  kp_rpm_per_bar: 2800
+  pressure_setpoint_bar: 7.0     # [설명서]
+  kp_rpm_per_bar: 4500
   ti_s: 150
   start_delay_s: 5               # 정지 상태에서 기동까지
   warmup_min_s: 15
   warmup_max_s: 60
   warmup_oil_temp_c: 30          # 이 온도에 도달하거나 warmup_max_s가 지나면 부하 투입
-  unload_band_bar: 0.3           # 설정값 + band 초과 & 최저 회전수 → 무부하
+  unload_band_bar: 0.3           # [설명서] 설정값 + band 초과 & 최저 회전수 → 정지 (indirect stop level)
   reload_band_bar: 0.1           # 무부하 중 설정값 - band 미만 → 부하
-  restart_band_bar: 0.3          # 슬립 중 설정값 - band 미만 → 재기동
-  unload_max_s: 120              # 무부하가 이만큼 지속되면 슬립
+  restart_band_bar: 0.0          # [설명서] 슬립 중 압력이 설정값까지 내려오면 재기동
+  unload_max_s: 10               # [설명서] 무부하로 오래 돌지 않고 곧 모터를 멈춘다. 10초는 추정치
   stop_unload_s: 10              # 정지 명령 후 모터를 멈추기 전 무부하 시간
-  warn_element_temp_c: 105
-  trip_element_temp_c: 110
+  warn_element_temp_c: 110       # [설명서]
+  trip_element_temp_c: 120       # [설명서]
 
 initial_running_hours: 12000
 

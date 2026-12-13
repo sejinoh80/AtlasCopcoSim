@@ -10,7 +10,7 @@
 effects:
   air_filter: {intake_loss: 0.12}
   oil_filter: {oil_dp_bar: 1.5, oil_flow_loss: 0.15}
-  cooler:     {cooler_loss: 0.7}
+  cooler:     {cooler_loss: 0.73}
   bearing:    {vibration_mm_s: 5.0, friction: 0.03}
   oil:        {oil_flow_loss: 0.3, friction: 0.04}
 

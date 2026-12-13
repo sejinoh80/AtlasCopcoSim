@@ -1,10 +1,12 @@
 import copy
 
+import numpy as np
 import pytest
 
 from common.config import load_yaml
 from simulator.controller import FAULT_TRIP_ELEMENT_TEMP, State
 from simulator.machine import Machine
+from simulator.physics import Compressor
 
 
 def make(demand: float, **controller):
@@ -27,7 +29,33 @@ def run(machine, seconds):
     return visited
 
 
-@pytest.mark.parametrize("demand", [2.0, 4.0, 6.0])
+# GA75VSD+ 공랭식 CAGI 성능표: 압력 [bar(g)], (소비 전력 kW, 토출량 acfm)
+DATASHEET = [
+    (7.03, [(83.7, 476.4), (39.3, 218.8), (27.6, 142.9), (19.4, 87.7), (14.9, 57.3)]),
+    (9.51, [(84.0, 419.1), (38.6, 179.6), (25.5, 104.5), (22.6, 87.1), (17.3, 56.7)]),
+    (12.48, [(82.6, 353.5), (52.6, 214.9), (37.4, 141.3), (30.0, 105.2), (26.7, 88.5)]),
+]
+
+
+@pytest.mark.parametrize("pressure, points", DATASHEET)
+def test_power_matches_datasheet(pressure, points):
+    """보정에 쓴 7 bar 곡선뿐 아니라 다른 압력의 전력도 성능표와 5% 안에서 맞는다."""
+    c = Compressor(load_yaml("ga_vsd.yaml"), 20)
+    speeds = range(300, 7000)
+    flows = [c.full_load_fad(n, pressure) for n in speeds]
+    for power, acfm in points:
+        speed = np.interp(acfm * 0.0283168, flows, speeds)
+        assert c.full_load_power(speed, pressure) == pytest.approx(power, rel=0.05), acfm
+
+
+def test_flow_range_matches_datasheet():
+    cfg = load_yaml("ga_vsd.yaml")
+    c, m = Compressor(cfg, 20), cfg["machine"]
+    assert c.full_load_fad(m["min_speed_rpm"], 7.0) == pytest.approx(57.3 * 0.0283168, rel=0.01)
+    assert c.full_load_fad(m["max_speed_rpm"], 7.0) == pytest.approx(476.4 * 0.0283168, rel=0.01)
+
+
+@pytest.mark.parametrize("demand", [4.0, 8.0, 12.0])
 def test_steady_state(demand):
     m = make(demand)
     run(m, 3 * 3600)
@@ -42,7 +70,7 @@ def test_steady_state(demand):
 
 
 def test_signals_rise_with_demand():
-    low, high = make(2.0), make(6.0)
+    low, high = make(4.0), make(12.0)
     run(low, 7200)
     run(high, 7200)
     a, b = low.true_values(), high.true_values()
@@ -51,11 +79,11 @@ def test_signals_rise_with_demand():
 
 
 def test_start_sequence():
-    assert run(make(4.0), 600) == [State.STOPPED, State.STARTING, State.LOADED]
+    assert run(make(8.0), 600) == [State.STOPPED, State.STARTING, State.LOADED]
 
 
 def test_low_demand_sleeps_and_restarts():
-    m = make(0.5)
+    m = make(1.0)
     run(m, 3600)
     visited = run(m, 3600)
     i = visited.index(State.UNLOADED)
@@ -63,7 +91,7 @@ def test_low_demand_sleeps_and_restarts():
 
 
 def test_sleep_reads_zero_speed():
-    m = make(0.5)
+    m = make(1.0)
     while m.controller.state is not State.SLEEP:
         m.step()
     run(m, 30)
@@ -73,7 +101,7 @@ def test_sleep_reads_zero_speed():
 
 
 def test_over_temperature_trips():
-    m = make(6.0, warn_element_temp_c=55, trip_element_temp_c=60)
+    m = make(12.0, warn_element_temp_c=55, trip_element_temp_c=60)
     run(m, 3600)
     assert m.controller.state is State.ALARM
     assert m.controller.fault == FAULT_TRIP_ELEMENT_TEMP
@@ -90,7 +118,7 @@ def test_same_seed_is_reproducible():
 
 
 def test_stop_command_unloads_then_stays_stopped_until_run():
-    m = make(4.0)
+    m = make(8.0)
     run(m, 3600)
     m.controller.set_run(False)
     assert run(m, 1800) == [State.UNLOADED, State.STOPPED]
@@ -104,7 +132,7 @@ def test_stop_command_unloads_then_stays_stopped_until_run():
 
 
 def test_stop_command_while_sleeping():
-    m = make(0.5)
+    m = make(1.0)
     while m.controller.state is not State.SLEEP:
         m.step()
     m.controller.set_run(False)
@@ -112,7 +140,7 @@ def test_stop_command_while_sleeping():
 
 
 def test_run_command_does_not_clear_alarm():
-    m = make(6.0, warn_element_temp_c=55, trip_element_temp_c=60)
+    m = make(12.0, warn_element_temp_c=55, trip_element_temp_c=60)
     run(m, 3600)
     m.controller.set_run(False)
     m.controller.set_run(True)
@@ -120,13 +148,13 @@ def test_run_command_does_not_clear_alarm():
 
 
 def test_alarm_reset_waits_until_cool_then_needs_run_command():
-    m = make(6.0)
+    m = make(12.0)
     run(m, 3600)
     assert not m.controller.reset_alarm(60.0)  # 알람이 아니면 할 일이 없다
-    m.compressor.state.element_temp = 111
+    m.compressor.state.element_temp = 121
     assert run(m, 1) == [State.ALARM]
-    assert not m.controller.reset_alarm(105.0)
-    assert m.controller.reset_alarm(104.0)
+    assert not m.controller.reset_alarm(110.0)
+    assert m.controller.reset_alarm(109.0)
     m.compressor.state.element_temp = 70
     assert run(m, 600) == [State.STOPPED]
     assert m.controller.fault == 0

@@ -24,7 +24,7 @@ def injector(*specs: dict) -> FaultInjector:
     return FaultInjector(CFG | {"scenarios": {"t": list(specs)}}, "t")
 
 
-def steady(fault: str | None, demand: float = 4.0, hours: int = 3, ambient: float = 24) -> Machine:
+def steady(fault: str | None, demand: float = 8.0, hours: int = 3, ambient: float = 24) -> Machine:
     """일정한 수요에서 고장이 처음부터 100% 진행된 기계를 정상상태까지 돌린다."""
     scenario = copy.deepcopy(load_yaml("scenario.yaml"))
     scenario["demand"] |= {"profile": [[0, demand]], "fluctuation": 0}
@@ -90,11 +90,11 @@ def test_fault_signature(fault, changes, unchanged):
 
 def test_severe_cooler_fouling_warns_then_trips_at_peak():
     """한낮(29 °C) 피크 수요에서 경고가 뜨고, 수요가 더 튀면 과열 정지한다. 정상이면 문제없다."""
-    assert steady(None, 6.1, 6, ambient=29).controller.fault == FAULT_NONE
-    warned = steady("cooler", 5.8, 6, ambient=29)
+    assert steady(None, 11.9, 6, ambient=29).controller.fault == FAULT_NONE
+    warned = steady("cooler", 10.9, 6, ambient=29)
     assert warned.controller.state is State.LOADED
     assert warned.controller.fault == FAULT_WARN_ELEMENT_TEMP
-    tripped = steady("cooler", 6.1, 6, ambient=29)
+    tripped = steady("cooler", 11.9, 6, ambient=29)
     assert tripped.controller.state is State.ALARM
     assert tripped.controller.fault == FAULT_TRIP_ELEMENT_TEMP
 
@@ -160,11 +160,11 @@ def test_switching_faults_while_running():
 
 
 def test_repair_restores_normal_signals():
-    m = steady("bearing", 4.0)
+    m = steady("bearing", 8.0)
     m.faults.clear("bearing")
     for _ in range(3600):
         m.step()
-    normal = steady(None, 4.0).true_values()
+    normal = steady(None, 8.0).true_values()
     assert m.true_values()["vibration"] == pytest.approx(normal["vibration"], rel=0.01)
 
 

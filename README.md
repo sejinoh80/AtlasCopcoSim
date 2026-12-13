@@ -1,8 +1,8 @@
 # AtlasCopcoSim
 
-GA VSD 컴프레서 시뮬레이터와 예지보전(PdM) 파이프라인. 설계 배경은 [CLAUDE.md](CLAUDE.md) 참고.
+GA VSD 컴프레서 시뮬레이터(GA 75 VSD+ 기준)와 예지보전(PdM) 파이프라인. 설계 배경은 [CLAUDE.md](CLAUDE.md) 참고.
 
-1단계(정상 운전)와 2단계의 고장 주입·정답 라벨 로그까지 구현되어 있다. 이상탐지·RUL 모델은 아직 없다.
+정상 운전, 고장 주입, GA 75 VSD+ 보정까지 구현되어 있다. 이상탐지·RUL 모델은 아직 없다. 단계별 현황은 CLAUDE.md의 "진행 상황" 참고.
 
 ## 실행
 
@@ -129,7 +129,7 @@ uv run python -m launcher --speed 60 --faults cooler
 | 파일 | 내용 |
 |---|---|
 | `register_map.yaml` | Modbus 레지스터 맵 (초안, 실제 Elektronikon 맵 아님) |
-| `ga_vsd.yaml` | 기종·제어·센서 파라미터 (37 kW급 추정치, 데이터시트 값 아님) |
+| `ga_vsd.yaml` | 기종·제어·센서 파라미터 (GA 75 VSD+. 공개 자료에서 온 값과 추정치를 주석으로 구분) |
 | `scenario.yaml` | 하루 공기 수요, 주위 온도 |
 | `faults.yaml` | 고장별 영향과 `--faults` 시나리오 (추정치) |
 | `fault_panel.yaml` | 고장 시험용 가상 장치의 주소와 진행 속도 |
