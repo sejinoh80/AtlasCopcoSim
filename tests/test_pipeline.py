@@ -10,7 +10,7 @@ from common.register_map import RegisterMap
 from pdm.collector import Collector
 from pdm.commander import send_run_command
 from pdm.storage import Storage, read_latest, read_since
-from simulator.modbus_server import RegisterServer
+from simulator.modbus_server import RegisterDevice, RegisterServer
 from tests.test_register_map import VALUES
 
 
@@ -18,6 +18,13 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def compressor_server(regmap, port, values, on_run_command=lambda value: None):
+    """컴프레서 장치만 있는 서버. 고장 시험 장치가 없다는 점에서 실물 GA와 같다."""
+    device = RegisterDevice(regmap, 1, {"run_command": ((0, 1), on_run_command)})
+    device.update(values)
+    return device, RegisterServer([device], "127.0.0.1", port)
 
 
 def test_modbus_to_storage(tmp_path):
@@ -31,20 +38,18 @@ def test_modbus_to_storage(tmp_path):
         with pytest.raises(ConnectionError):
             await asyncio.to_thread(collector.poll)
 
-        server = RegisterServer(regmap, "127.0.0.1", port, 1, lambda run: None)
-        server.update(VALUES)
+        device, server = compressor_server(regmap, port, VALUES)
         await server.start()
         storage.write(1.0, await asyncio.to_thread(collector.poll))
 
-        server.update(VALUES | {"motor_speed": 1500})
+        device.update(VALUES | {"motor_speed": 1500})
         storage.write(2.0, await asyncio.to_thread(collector.poll))
 
         await server.stop()
         with pytest.raises(ConnectionError):
             await asyncio.to_thread(collector.poll)
 
-        server = RegisterServer(regmap, "127.0.0.1", port, 1, lambda run: None)
-        server.update(VALUES)
+        _, server = compressor_server(regmap, port, VALUES)
         await server.start()
         assert (await asyncio.to_thread(collector.poll)) == pytest.approx(VALUES)
         collector.close()
@@ -73,8 +78,7 @@ def test_run_command_over_modbus():
     async def scenario():
         with pytest.raises(ConnectionError):
             await asyncio.to_thread(send_run_command, regmap, cfg, False)
-        server = RegisterServer(regmap, "127.0.0.1", port, 1, received.append)
-        server.update(VALUES)
+        _, server = compressor_server(regmap, port, VALUES, received.append)
         await server.start()
         await asyncio.to_thread(send_run_command, regmap, cfg, False)
         await asyncio.to_thread(send_run_command, regmap, cfg, True)

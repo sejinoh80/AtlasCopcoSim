@@ -3,3 +3,5 @@ port: 5020          # 502는 관리자 권한 필요
 device_id: 1
 speed: 1            # 시간 배속. 60이면 하루가 24분
 seed: 42
+faults: normal      # 고장 시나리오 이름 (config/faults.yaml). normal이면 고장 없음
+label_dir: data/labels  # 정답 라벨 로그. 채점용이며 예지보전 시스템은 읽지 않는다

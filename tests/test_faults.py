@@ -1,0 +1,183 @@
+import copy
+import csv
+import re
+
+import pytest
+
+from common.config import ROOT, load_yaml
+from common.fault_panel import FaultPanel
+from simulator.controller import (
+    FAULT_NONE,
+    FAULT_TRIP_ELEMENT_TEMP,
+    FAULT_WARN_ELEMENT_TEMP,
+    State,
+)
+from simulator.faults import FaultInjector, Wear
+from simulator.labels import LabelLog
+from simulator.machine import Machine
+from simulator.main import fault_status
+
+CFG = load_yaml("faults.yaml")
+
+
+def injector(*specs: dict) -> FaultInjector:
+    return FaultInjector(CFG | {"scenarios": {"t": list(specs)}}, "t")
+
+
+def steady(fault: str | None, demand: float = 4.0, hours: int = 3, ambient: float = 24) -> Machine:
+    """일정한 수요에서 고장이 처음부터 100% 진행된 기계를 정상상태까지 돌린다."""
+    scenario = copy.deepcopy(load_yaml("scenario.yaml"))
+    scenario["demand"] |= {"profile": [[0, demand]], "fluctuation": 0}
+    scenario["ambient"] |= {"mean_c": ambient, "amplitude_c": 0}
+    faults = injector({"fault": fault, "start_h": 0, "duration_h": 0.01}) if fault else None
+    m = Machine(load_yaml("ga_vsd.yaml"), scenario, seed=1, faults=faults)
+    for _ in range(hours * 3600):
+        m.step()
+    return m
+
+
+@pytest.mark.parametrize("name", CFG["scenarios"])
+def test_configured_scenarios_load(name):
+    faults = FaultInjector(CFG, name)
+    assert faults.step(0.0, True, 1.0) == Wear(**{k: 0.0 for f in faults.faults for k in CFG["effects"][f]})
+
+
+def test_bad_scenarios_are_rejected():
+    spec = {"fault": "cooler", "start_h": 0, "duration_h": 1}
+    with pytest.raises(ValueError):
+        FaultInjector(CFG, "없는 이름")
+    with pytest.raises(ValueError):
+        injector(spec, spec)
+    with pytest.raises(ValueError):
+        injector(spec | {"duration_h": 0})
+
+
+def test_progress_starts_on_time_and_only_while_running():
+    inj = injector({"fault": "bearing", "start_h": 1, "duration_h": 1, "exponent": 2})
+    inj.step(3599, True, 1.0)
+    assert not inj.active("bearing") and inj.severity("bearing") == 0
+    for t in range(3600, 5400):
+        inj.step(t, True, 1.0)
+    assert inj.active("bearing") and inj.severity("bearing") == pytest.approx(0.25)
+    for t in range(5400, 7200):
+        wear = inj.step(t, False, 1.0)  # 모터 정지 중에는 그대로
+    assert inj.severity("bearing") == pytest.approx(0.25)
+    assert wear.vibration_mm_s == pytest.approx(0.25 * CFG["effects"]["bearing"]["vibration_mm_s"])
+    for t in range(7200, 14400):
+        inj.step(t, True, 1.0)
+    assert inj.severity("bearing") == 1.0
+
+
+@pytest.mark.parametrize(
+    "fault, changes, unchanged",
+    [
+        ("air_filter", {"motor_speed": 200, "power": 1.5}, ["fad", "discharge_pressure"]),
+        ("oil_filter", {"oil_pressure": -1.4}, ["motor_speed", "power", "vibration"]),
+        ("cooler", {"oil_temp": 5, "element_outlet_temp": 5}, ["motor_speed", "power", "vibration"]),
+        ("bearing", {"vibration": 1.5}, ["motor_speed", "oil_pressure"]),
+        ("oil", {"element_outlet_temp": 3}, ["motor_speed", "oil_pressure", "vibration"]),
+    ],
+)
+def test_fault_signature(fault, changes, unchanged):
+    """고장마다 정해진 신호가 움직이고, 관계없는 신호는 그대로다."""
+    normal, faulty = steady(None).true_values(), steady(fault).true_values()
+    for name, minimum in changes.items():
+        delta = faulty[name] - normal[name]
+        assert delta >= minimum if minimum > 0 else delta <= minimum, (name, delta)
+    for name in unchanged:
+        assert faulty[name] == pytest.approx(normal[name], rel=0.01), name
+
+
+def test_severe_cooler_fouling_warns_then_trips_at_peak():
+    """한낮(29 °C) 피크 수요에서 경고가 뜨고, 수요가 더 튀면 과열 정지한다. 정상이면 문제없다."""
+    assert steady(None, 6.1, 6, ambient=29).controller.fault == FAULT_NONE
+    warned = steady("cooler", 5.8, 6, ambient=29)
+    assert warned.controller.state is State.LOADED
+    assert warned.controller.fault == FAULT_WARN_ELEMENT_TEMP
+    tripped = steady("cooler", 6.1, 6, ambient=29)
+    assert tripped.controller.state is State.ALARM
+    assert tripped.controller.fault == FAULT_TRIP_ELEMENT_TEMP
+
+
+def test_normal_scenario_matches_no_injector():
+    def trace(faults):
+        m = Machine(load_yaml("ga_vsd.yaml"), load_yaml("scenario.yaml"), 7, faults)
+        for _ in range(1800):
+            m.step()
+        return m.read_sensors()
+
+    assert trace(None) == trace(FaultInjector(CFG, "normal"))
+
+
+def test_label_log(tmp_path):
+    inj = injector(
+        {"fault": "cooler", "start_h": 1, "duration_h": 1},
+        {"fault": "oil", "start_h": 100, "duration_h": 1},
+    )
+    labels = LabelLog(tmp_path / "labels", inj.scenario, 1000.0)
+    for t in range(3 * 3600):
+        inj.step(t, True, 1.0)
+        labels.write(1000.0 + t, inj.pop_events())
+    labels.close(1000.0 + 3 * 3600, 3 * 3600)
+
+    with open(labels.path, encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert (rows[0]["event"], rows[0]["fault"]) == ("run_start", "t")
+    assert rows[-1]["event"] == "run_end"
+    body = rows[1:-1]
+    assert {r["fault"] for r in body} == {"cooler"}  # 아직 시작하지 않은 고장은 기록하지 않는다
+    assert body[0]["event"] == "fault_start"
+    assert float(body[0]["ts"]) == 4600 and float(body[0]["sim_h"]) == 1
+    severity = [float(r["severity"]) for r in body]
+    assert severity == sorted(severity) and severity[-1] == 1.0
+    assert 95 <= len(body) <= 102
+
+
+def test_switching_faults_while_running():
+    inj = FaultInjector(CFG, "cooler")  # 24시간 뒤로 예약된 고장
+    inj.step(100, True, 1.0)
+    inj.start("bearing", 0)
+    inj.start("cooler", 10)  # 예약을 대신해 지금 시작
+    assert inj.severity("bearing") == 1.0
+    wear = inj.step(101, True, 1.0)
+    assert wear.vibration_mm_s == CFG["effects"]["bearing"]["vibration_mm_s"]
+    assert inj.severity("cooler") == pytest.approx(0.1)
+    inj.start("cooler", 0)  # 이미 진행 중이면 그대로
+    assert inj.severity("cooler") == pytest.approx(0.1)
+
+    inj.clear("bearing")
+    inj.clear("cooler")
+    inj.clear("oil")  # 켜지 않은 고장을 꺼도 문제없다
+    assert inj.step(90000, True, 1.0) == Wear()  # 예약도 취소됐다
+    events = [(e.event, e.fault, round(e.severity, 3)) for e in inj.pop_events()]
+    assert events == [
+        ("fault_start", "bearing", 1.0), ("fault_start", "cooler", 0.0), ("progress", "cooler", 0.1),
+        ("fault_clear", "bearing", 1.0), ("fault_clear", "cooler", 0.1),
+    ]
+    assert inj.pop_events() == []
+
+
+def test_repair_restores_normal_signals():
+    m = steady("bearing", 4.0)
+    m.faults.clear("bearing")
+    for _ in range(3600):
+        m.step()
+    normal = steady(None, 4.0).true_values()
+    assert m.true_values()["vibration"] == pytest.approx(normal["vibration"], rel=0.01)
+
+
+def test_fault_panel_matches_simulator():
+    panel = FaultPanel.load()
+    assert set(panel.faults) == set(panel.signs) == set(CFG["effects"])
+    values = fault_status(panel, FaultInjector(CFG, "normal"))
+    assert panel.regmap.decode(panel.regmap.encode(values)) == values
+
+
+def test_pdm_does_not_touch_labels():
+    """예지보전 시스템이 정답을 보면 채점이 무의미해진다."""
+    allowed = {"dashboard.py", "fault_test.py"}  # 고장 시험 화면만 고장 상태를 다룬다
+    for path in (ROOT / "pdm").rglob("*.py"):
+        if path.name not in allowed:
+            assert not re.search(r"fault_test|fault_panel", path.read_text("utf-8")), path
+    for path in [*(ROOT / "pdm").rglob("*.py"), ROOT / "config" / "pdm.yaml"]:
+        assert not re.search(r"data/labels|label_dir|faults\.yaml", path.read_text("utf-8")), path

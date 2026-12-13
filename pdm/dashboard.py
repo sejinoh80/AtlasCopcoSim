@@ -12,7 +12,15 @@ from common.config import load_yaml  # noqa: E402
 from common.register_map import RegisterMap  # noqa: E402
 from pdm.commander import send_run_command  # noqa: E402
 from pdm.ui import Data, open_view  # noqa: E402
-from pdm.views import assets, energy, home, reports, service, trends  # noqa: E402
+from pdm.views import (  # noqa: E402
+    assets,
+    energy,
+    fault_test,
+    home,
+    reports,
+    service,
+    trends,
+)
 
 TITLE = "Atlas Copco GA VSD 모니터"
 COMMAND_TIMEOUT_S = 60
@@ -29,6 +37,8 @@ WINDOWED = {"assets": assets.render, "trends": trends.render}  # 표시 구간�
 WINDOWS = {"5분": 300, "30분": 1800, "2시간": 7200, "24시간": 86400}
 
 cfg = load_yaml("pdm.yaml")
+if cfg.get("allow_fault_test", False):
+    VIEWS["faults"] = ("고장 시험", "science")
 
 
 def navigation(current: str) -> None:
@@ -114,7 +124,10 @@ def show(view: str, time_scale: float, window_s: float) -> None:
     if view in WINDOWED:
         WINDOWED[view](data, window_s)
     else:
-        {"home": home, "service": service, "energy": energy, "reports": reports}[view].render(data)
+        {
+            "home": home, "service": service, "energy": energy, "reports": reports,
+            "faults": fault_test,
+        }[view].render(data)
 
 
 def toolbar(view: str) -> tuple[float, float]:

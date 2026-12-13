@@ -7,6 +7,7 @@ import math
 from dataclasses import dataclass
 
 from simulator.controller import Command
+from simulator.faults import Wear
 
 ATM_BAR = 1.013
 
@@ -33,6 +34,7 @@ class PlantState:
 class Compressor:
     def __init__(self, cfg: dict, ambient: float):
         self.cfg = cfg
+        self.wear = Wear()  # 고장 주입기가 매 스텝 갱신한다
         self.state = PlantState(
             speed=0.0,
             load_fraction=0.0,
@@ -66,7 +68,7 @@ class Compressor:
         m, p = self.cfg["machine"], self.cfg["power"]
         th, pn = self.cfg["thermal"], self.cfg["pneumatic"]
         ref = m["reference_pressure_bar"]
-        s = self.state
+        s, w = self.state, self.wear
 
         # 회전수, 흡입 밸브
         max_change = m["speed_ramp_rpm_s"] * dt
@@ -75,14 +77,14 @@ class Compressor:
         s.load_fraction = _lag(s.load_fraction, 1.0 if cmd.loaded else 0.0, dt, 2.0)
 
         # 토출량과 동력
-        s.fad = self.full_load_fad(s.speed, s.net_pressure) * s.load_fraction
+        s.fad = self.full_load_fad(s.speed, s.net_pressure) * s.load_fraction * (1 - w.intake_loss)
         if s.fad < 1e-3:
             s.fad = 0.0
         if running:
             unload = p["unload_power_fraction"]
             s.power = self.full_load_power(s.speed, s.net_pressure) * (
                 unload + (1 - unload) * s.load_fraction
-            )
+            ) * (1 + w.friction)
             s.running_hours += dt / 3600
         else:
             s.power = 0.0
@@ -106,12 +108,14 @@ class Compressor:
         span = th["valve_open_full_c"] - th["valve_open_start_c"]
         opening = min(max((s.oil_temp - th["valve_open_start_c"]) / span, 0.0), 1.0)
         s.valve_open = _lag(s.valve_open, opening, dt, th["valve_tau_s"])
-        ua = th["ambient_loss_kw_k"] + (th["cooler_ua_kw_k"] * s.valve_open if running else 0.0)
+        cooler_ua = th["cooler_ua_kw_k"] * (1 - w.cooler_loss)
+        ua = th["ambient_loss_kw_k"] + (cooler_ua * s.valve_open if running else 0.0)
         s.oil_temp += (shaft_heat - ua * (s.oil_temp - ambient)) / th["heat_capacity_kj_k"] * dt
 
         # 엘리먼트 출구 = 분사 오일 온도 + 압축열에 의한 상승. 오일 유량은 탱크 압력의 제곱근에 비례.
         if running:
             flow_cap = th["oil_flow_capacity_kw_k"] * math.sqrt(max(s.sump_pressure, 0.5) / ref)
+            flow_cap *= 1 - w.oil_flow_loss
             target = s.oil_temp + shaft_heat / flow_cap
             s.element_temp = _lag(s.element_temp, target, dt, th["element_tau_s"])
         else:
@@ -121,6 +125,7 @@ class Compressor:
         """센서 잡음이 없는 참값."""
         s, p = self.state, self.cfg["power"]
         v, m = self.cfg["vibration"], self.cfg["machine"]
+        w = self.wear
         running = s.speed > 0
         current = vibration = 0.0
         if running:
@@ -128,10 +133,10 @@ class Compressor:
             current = math.hypot(active, p["magnetizing_current_a"])
             vibration = (
                 v["base_mm_s"]
-                + v["speed_gain_mm_s"] * (s.speed / m["max_speed_rpm"]) ** 1.5
+                + (v["speed_gain_mm_s"] + w.vibration_mm_s) * (s.speed / m["max_speed_rpm"]) ** 1.5
                 + v["load_gain_mm_s"] * s.load_fraction
             )
-        oil_dp = self.cfg["pneumatic"]["oil_circuit_dp_bar"] if running else 0.0
+        oil_dp = self.cfg["pneumatic"]["oil_circuit_dp_bar"] + w.oil_dp_bar if running else 0.0
         return {
             "discharge_pressure": s.net_pressure,
             "element_outlet_temp": s.element_temp,

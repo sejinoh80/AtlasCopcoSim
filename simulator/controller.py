@@ -39,6 +39,15 @@ class Controller:
     def set_run(self, run: bool) -> None:
         self.run_enabled = run
 
+    def reset_alarm(self, element_temp: float) -> bool:
+        """알람을 풀고 정지 상태로 둔다. 다시 돌리려면 운전 명령이 필요하다. 식기 전에는 거부한다."""
+        if self.state is not State.ALARM or element_temp >= self.cfg["warn_element_temp_c"]:
+            return False
+        self._enter(State.STOPPED)
+        self.fault = FAULT_NONE
+        self.run_enabled = False
+        return True
+
     def _enter(self, state: State) -> None:
         self.state = state
         self._in_state_s = 0.0
@@ -63,7 +72,7 @@ class Controller:
         if element_temp >= c["trip_element_temp_c"] and self.state is not State.ALARM:
             self._enter(State.ALARM)
             self.fault = FAULT_TRIP_ELEMENT_TEMP
-        if self.state is State.ALARM:  # 시뮬레이터를 다시 시작할 때까지 유지
+        if self.state is State.ALARM:  # reset_alarm을 부를 때까지 유지
             return Command(0.0, False)
         self.fault = (
             FAULT_WARN_ELEMENT_TEMP if element_temp >= c["warn_element_temp_c"] else FAULT_NONE

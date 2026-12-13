@@ -1,0 +1,42 @@
+# 고장 시험용 가상 장치. 시뮬레이터에만 있고 실물 GA에는 없다.
+# 컴프레서와 같은 Modbus 서버에서 장치 번호로 구분한다. 실물용 register_map.yaml과 섞지 않는다.
+device_id: 100
+signature: 0x4741534D    # "GASM". 쓰기 전에 이 값을 읽어 상대가 시뮬레이터인지 확인한다.
+
+# 명령값: 0이면 고장 해제(정비 완료), 아래 번호면 그 속도로 고장 시작.
+# hours는 진행률 100%까지 걸리는 모터 운전 시간 (시뮬레이션 시간)
+paces:
+  1: {label: 즉시,   hours: 0}
+  2: {label: 빠르게, hours: 1}
+  3: {label: 천천히, hours: 72}
+
+base_address: 1
+registers:
+  - {name: signature,           address: 1,  type: uint32, scale: 1}
+  - {name: air_filter_active,   address: 11, type: uint16, scale: 1}     # 0 정상, 1 고장
+  - {name: oil_filter_active,   address: 12, type: uint16, scale: 1}
+  - {name: cooler_active,       address: 13, type: uint16, scale: 1}
+  - {name: bearing_active,      address: 14, type: uint16, scale: 1}
+  - {name: oil_active,          address: 15, type: uint16, scale: 1}
+  - {name: air_filter_severity, address: 21, type: uint16, scale: 10000}  # 진행률 0~1
+  - {name: oil_filter_severity, address: 22, type: uint16, scale: 10000}
+  - {name: cooler_severity,     address: 23, type: uint16, scale: 10000}
+  - {name: bearing_severity,    address: 24, type: uint16, scale: 10000}
+  - {name: oil_severity,        address: 25, type: uint16, scale: 10000}
+
+# 고장 이름은 faults.yaml의 effects와 같아야 한다.
+commands:
+  - {name: air_filter,  address: 31, type: uint16, scale: 1, label: 에어 필터 막힘}
+  - {name: oil_filter,  address: 32, type: uint16, scale: 1, label: 오일 필터 막힘}
+  - {name: cooler,      address: 33, type: uint16, scale: 1, label: 쿨러 오염}
+  - {name: bearing,     address: 34, type: uint16, scale: 1, label: 베어링 열화}
+  - {name: oil,         address: 35, type: uint16, scale: 1, label: 오일 열화}
+  - {name: alarm_reset, address: 41, type: uint16, scale: 1, label: 알람 리셋}  # 1을 쓰면 리셋
+
+# 화면 설명: 주로 변하는 신호
+signs:
+  air_filter: 같은 토출량에서 회전수와 전력이 오름
+  oil_filter: 오일 압력이 떨어짐
+  cooler: 오일·출구 온도가 오르고, 심하면 과열 정지
+  bearing: 진동이 커짐
+  oil: 출구 온도와 오일 온도의 차이가 벌어짐

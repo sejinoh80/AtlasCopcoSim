@@ -110,6 +110,10 @@
 .ov-bar i { display: block; height: 8px; border-radius: 4px; background: #5bd98a; }
 .ov-bar-warn i { background: #f08c2e; } .ov-bar-bad i { background: #e5484d; }
 
+/* 고장 시험 */
+.ov-fault-sign { min-height: 2.6em; margin: 8px 0; }
+.ov-bar-full { width: 100%; }
+
 /* 보고서 */
 .st-key-report_daily, .st-key-report_raw { border-radius: 10px; padding: 24px 26px; }
 .st-key-report_daily { background: linear-gradient(180deg, #12804a, #0f5a50); }

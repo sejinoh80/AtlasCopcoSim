@@ -1,15 +1,19 @@
-"""시뮬레이터 실행: uv run python -m simulator.main [--speed 60]"""
+"""시뮬레이터 실행: uv run python -m simulator.main [--speed 60] [--faults cooler]"""
 
 import argparse
 import asyncio
 import logging
 import time
+from functools import partial
 
-from common.config import load_yaml
+from common.config import ROOT, load_yaml
+from common.fault_panel import ALARM_RESET, FaultPanel
 from common.register_map import RegisterMap
 from simulator.controller import State
+from simulator.faults import FaultInjector
+from simulator.labels import LabelLog
 from simulator.machine import DT, Machine
-from simulator.modbus_server import RegisterServer
+from simulator.modbus_server import RegisterDevice, RegisterServer
 
 log = logging.getLogger("simulator")
 
@@ -18,18 +22,45 @@ LOG_EVERY_S = 10.0
 
 
 async def run(cfg: dict) -> None:
-    machine = Machine(load_yaml("ga_vsd.yaml"), load_yaml("scenario.yaml"), cfg["seed"])
+    faults = FaultInjector(load_yaml("faults.yaml"), cfg["faults"])
+    machine = Machine(load_yaml("ga_vsd.yaml"), load_yaml("scenario.yaml"), cfg["seed"], faults)
+    panel = FaultPanel.load()
 
-    def on_run_command(run: bool) -> None:
-        log.info("[%s] 운전 명령 수신: %s", _clock(machine.hour), "ON" if run else "OFF")
-        machine.controller.set_run(run)
+    def on_run_command(value: int) -> None:
+        log.info("[%s] 운전 명령 수신: %s", _clock(machine.hour), "ON" if value else "OFF")
+        machine.controller.set_run(bool(value))
 
-    server = RegisterServer(
-        RegisterMap.load(), cfg["host"], cfg["port"], cfg["device_id"], on_run_command
+    def on_fault_command(name: str, value: int) -> None:
+        if value:
+            pace = panel.paces[value]
+            log.info("[%s] 고장 주입: %s (%s)", _clock(machine.hour), panel.faults[name], pace.label)
+            faults.start(name, pace.hours * 3600)
+        else:
+            log.info("[%s] 고장 해제: %s", _clock(machine.hour), panel.faults[name])
+            faults.clear(name)
+        fault_device.update(fault_status(panel, faults))  # 바로 다시 읽어도 반영되어 있게
+
+    def on_alarm_reset(_value: int) -> bool:
+        done = machine.controller.reset_alarm(machine.compressor.state.element_temp)
+        log.info("[%s] 알람 리셋 %s", _clock(machine.hour), "완료" if done else "거부")
+        return done
+
+    compressor = RegisterDevice(
+        RegisterMap.load(), cfg["device_id"], {"run_command": ((0, 1), on_run_command)},
+        initial=1,  # 전원을 켜면 자동 기동한다
     )
-    server.update(machine.read_sensors())
+    fault_device = RegisterDevice(
+        panel.regmap, panel.device_id,
+        {name: ((0, *panel.paces), partial(on_fault_command, name)) for name in panel.faults}
+        | {ALARM_RESET: ((1,), on_alarm_reset)},
+    )
+    compressor.update(machine.read_sensors())
+    fault_device.update(fault_status(panel, faults))
+    server = RegisterServer([compressor, fault_device], cfg["host"], cfg["port"])
     await server.start()
     log.info("Modbus TCP %s:%s, 배속 x%g", cfg["host"], cfg["port"], cfg["speed"])
+    labels = LabelLog(ROOT / cfg["label_dir"], faults.scenario, time.time())
+    log.info("고장 시나리오 %s, 정답 라벨 %s", faults.scenario, labels.path)
 
     last = time.monotonic()
     next_log = last
@@ -50,7 +81,9 @@ async def run(cfg: dict) -> None:
                     state = machine.controller.state
                     log.info("[%s] 상태 -> %s", _clock(machine.hour), State(state).name)
             if stepped:
-                server.update(machine.read_sensors())
+                compressor.update(machine.read_sensors())
+                fault_device.update(fault_status(panel, faults))
+            labels.write(time.time(), faults.pop_events())
             if now >= next_log:
                 next_log = now + LOG_EVERY_S
                 v = machine.true_values()
@@ -59,9 +92,22 @@ async def run(cfg: dict) -> None:
                     _clock(machine.hour), machine.demand, v["fad"], v["discharge_pressure"],
                     v["motor_speed"], v["power"], v["element_outlet_temp"],
                 )
+                for name in filter(faults.active, panel.faults):
+                    log.info("    %s 진행률 %.0f%%", panel.faults[name], faults.severity(name) * 100)
             await asyncio.sleep(TICK_S)
     finally:
+        labels.write(time.time(), faults.pop_events())
+        labels.close(time.time(), machine.t)
         await server.stop()
+
+
+def fault_status(panel: FaultPanel, faults: FaultInjector) -> dict[str, float]:
+    """고장 시험용 가상 장치의 레지스터 값."""
+    values: dict[str, float] = {"signature": panel.signature}
+    for name in panel.faults:
+        values[f"{name}_active"] = int(faults.active(name))
+        values[f"{name}_severity"] = faults.severity(name)
+    return values
 
 
 def _clock(hour: float) -> str:
@@ -74,6 +120,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="가짜 GA VSD 시뮬레이터")
     parser.add_argument("--speed", type=float, help="시간 배속 (예: 60 → 하루가 24분)")
     parser.add_argument("--port", type=int)
+    parser.add_argument(
+        "--faults", choices=load_yaml("faults.yaml")["scenarios"], help="고장 시나리오 (config/faults.yaml)"
+    )
     args = parser.parse_args()
     cfg |= {k: v for k, v in vars(args).items() if v is not None}
     if cfg["speed"] <= 0:

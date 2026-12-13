@@ -1,0 +1,33 @@
+# 고장 주입 설정. 모두 그럴듯한 추정치이며 실측값이 아니다.
+
+# 고장별로 진행률 100%일 때의 영향. 중간에는 진행률에 비례한다.
+#   intake_loss     같은 회전수에서 토출량이 줄어드는 비율
+#   cooler_loss     쿨러 열전달이 줄어드는 비율
+#   oil_flow_loss   오일의 냉각 능력(유량 × 비열)이 줄어드는 비율
+#   oil_dp_bar      오일 회로 차압 증가 [bar]
+#   vibration_mm_s  최대 회전수에서의 진동 증가 [mm/s]
+#   friction        축동력 증가율
+effects:
+  air_filter: {intake_loss: 0.12}
+  oil_filter: {oil_dp_bar: 1.5, oil_flow_loss: 0.15}
+  cooler:     {cooler_loss: 0.7}
+  bearing:    {vibration_mm_s: 5.0, friction: 0.03}
+  oil:        {oil_flow_loss: 0.3, friction: 0.04}
+
+# 시나리오: --faults 이름 으로 고른다. 실행 중에 대시보드에서 켜고 끄는 고장은 여기와 무관하게
+# config/fault_panel.yaml의 속도로 일정하게 진행한다.
+#   start_h     시뮬레이션 시작 후 고장이 시작되는 시각 [h]
+#   duration_h  진행률 0 → 100%까지 걸리는 모터 운전 시간 [h] (모터가 멈춰 있으면 진행하지 않음)
+#   exponent    진행 곡선. 1은 일정하게, 클수록 처음엔 느리다가 나중에 빨라진다 (기본 1)
+#
+# 실제 열화는 몇 주~몇 달이지만 시험하기 쉽게 며칠로 줄였다. ×60이면 하루가 24분이다.
+scenarios:
+  normal: []
+  air_filter: [{fault: air_filter, start_h: 24, duration_h: 72}]
+  oil_filter: [{fault: oil_filter, start_h: 24, duration_h: 72}]
+  cooler:     [{fault: cooler,     start_h: 24, duration_h: 72}]
+  bearing:    [{fault: bearing,    start_h: 24, duration_h: 72, exponent: 3}]
+  oil:        [{fault: oil,        start_h: 24, duration_h: 72, exponent: 1.5}]
+  mixed:
+    - {fault: air_filter, start_h: 24, duration_h: 120}
+    - {fault: bearing,    start_h: 48, duration_h: 96, exponent: 3}

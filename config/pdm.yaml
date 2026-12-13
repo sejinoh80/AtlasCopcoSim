@@ -1,4 +1,5 @@
-# 예지보전 시스템 설정. 실물 GA로 바꿀 때는 host/port/device_id를 수정하고 allow_control을 끈다.
+# 예지보전 시스템 설정. 실물 GA로 바꿀 때는 host/port/device_id를 수정하고 allow_control과
+# allow_fault_test를 끈다.
 modbus:
   host: 127.0.0.1
   port: 5020
@@ -14,6 +15,10 @@ time_scale: 1
 # 대시보드에서 컴프레서 ON/OFF 허용. 이 항목이 없으면 금지로 본다.
 # 실물 GA에 연결할 때는 반드시 false로 바꾼다 (원격 기동은 현장 작업자에게 위험).
 allow_control: true
+
+# 대시보드의 고장 시험 화면. 시뮬레이터 전용이며, 이 항목이 없으면 금지로 본다.
+# 실물 GA에 연결할 때는 반드시 false로 바꾼다.
+allow_fault_test: true
 
 # 장비 화면에 표시할 이름
 asset: {name: GA VSD, type: 오일 주입식 스크류 컴프레서, id: 시뮬레이터}

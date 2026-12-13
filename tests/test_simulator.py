@@ -117,3 +117,18 @@ def test_run_command_does_not_clear_alarm():
     m.controller.set_run(False)
     m.controller.set_run(True)
     assert run(m, 60) == [State.ALARM]
+
+
+def test_alarm_reset_waits_until_cool_then_needs_run_command():
+    m = make(6.0)
+    run(m, 3600)
+    assert not m.controller.reset_alarm(60.0)  # 알람이 아니면 할 일이 없다
+    m.compressor.state.element_temp = 111
+    assert run(m, 1) == [State.ALARM]
+    assert not m.controller.reset_alarm(105.0)
+    assert m.controller.reset_alarm(104.0)
+    m.compressor.state.element_temp = 70
+    assert run(m, 600) == [State.STOPPED]
+    assert m.controller.fault == 0
+    m.controller.set_run(True)
+    assert run(m, 600) == [State.STARTING, State.LOADED]
