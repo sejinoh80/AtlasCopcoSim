@@ -39,7 +39,7 @@ data/labels/20261213_181932_cooler.csv      # 정답 라벨과 시드
 
 ```bash
 uv run python -m simulator.main --speed 60     # 가짜 GA VSD
-uv run python -m pdm.collector                 # 1초 폴링 → data/pdm.sqlite (--database로 변경)
+uv run python -m pdm.collector                 # 1초 폴링 → data/ga.sqlite (--database로 변경)
 uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 ```
 
