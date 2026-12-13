@@ -2,22 +2,82 @@
 
 GA VSD 컴프레서 시뮬레이터와 예지보전(PdM) 파이프라인. 설계 배경은 [CLAUDE.md](CLAUDE.md) 참고.
 
-현재 1단계(고장 없는 정상 운전)까지 구현되어 있다.
+1단계(정상 운전)와 2단계의 고장 주입·정답 라벨 로그까지 구현되어 있다. 이상탐지·RUL 모델은 아직 없다.
 
 ## 실행
 
-터미널 세 개에서 각각 실행한다.
+```bash
+uv sync                                  # 최초 1회
+uv run python -m launcher --speed 60     # 시뮬레이터 + 수집기 + 대시보드 (x60: 하루가 24분)
+```
+
+대시보드는 http://localhost:8501 에서 연다. Ctrl+C 한 번으로 모두 끝나며, 하나가 멈추면 나머지도 함께 종료된다.
+로그는 `[시뮬레이터]`, `[수집기]`, `[대시보드]`로 구분된다. Linux·WSL·macOS용이다.
+
+| 옵션 | 내용 |
+|---|---|
+| `--speed 60` | 시간 배속. 대시보드의 "시간 배속" 초깃값에도 적용된다. 생략하면 `config/simulator.yaml`의 값 |
+| `--faults cooler` | 고장 시나리오 (아래 "고장 주입" 참고) |
+| `--no-sim` | 수집기와 대시보드만 실행. 실물 GA에 연결할 때 쓴다 |
+
+배속을 바꿔 다시 실행했다면 열려 있던 대시보드 탭을 새로고침한다. 그대로 두면 이전 배속이 남는다.
+
+한 번에 실행해도 셋은 별도 프로세스이고 Modbus TCP로만 통신한다. 하나만 다시 시작하거나 다른 PC에서
+돌릴 때는 따로 실행한다.
 
 ```bash
-uv sync                                        # 최초 1회
-
-uv run python -m simulator.main --speed 60     # 가짜 GA VSD (x60: 하루가 24분)
+uv run python -m simulator.main --speed 60     # 가짜 GA VSD
 uv run python -m pdm.collector                 # 1초 폴링 → data/pdm.sqlite
 uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 ```
 
-대시보드의 ON/OFF 버튼은 컴프레서만 기동·정지한다. 정지 중에도 시뮬레이터와 로깅은 계속된다.
-`config/pdm.yaml`의 `allow_control`로 켜고 끄며, **실물 GA에 연결할 때는 반드시 `false`로 둔다.**
+제목 옆의 ON/OFF 버튼은 컴프레서만 기동·정지한다. 정지 중에도 시뮬레이터와 로깅은 계속된다.
+`config/pdm.yaml`의 `allow_control`로 켜고 끄며, **실물 GA에 연결할 때는 `allow_control`과 `allow_fault_test`를 반드시 `false`로 둔다.**
+
+### 고장 주입
+
+두 가지 방법이 있고 같은 고장 모델을 쓴다.
+
+**대시보드의 "고장 시험" 화면** (시연, 동작 확인용): 고장마다 ON/OFF 버튼으로 켜고 끈다.
+
+- 진행 속도는 켤 때 고른다: 즉시 100%, 빠르게(모터 운전 1시간), 천천히(72시간). 모두 시뮬레이션 시간이다.
+- OFF는 정비한 것으로 보고 진행률을 0으로 되돌린다. 속도를 바꾸려면 껐다가 다시 켠다.
+- 과열로 정지하면 출구 온도가 경고 온도 아래로 식은 뒤 "리셋"을 누르고, 제목 옆의 ON으로 다시 돌린다.
+- 컴프레서(장치 1)와 별개인 Modbus 가상 장치(장치 100, `config/fault_panel.yaml`)로 명령을 보낸다.
+  쓰기 전에 식별값을 읽어 시뮬레이터가 아니면 보내지 않는다.
+- 고장 상태는 이 화면에만 표시하고 측정 DB에는 저장하지 않는다. 이상탐지 모델이 정답을 보면 안 되기 때문이다.
+
+**`--faults` 옵션** (채점용): 같은 조건을 되풀이할 수 있다.
+
+```bash
+uv run python -m launcher --speed 60 --faults cooler
+```
+
+| `--faults` | 고장 | 주로 변하는 신호 |
+|---|---|---|
+| `normal` (기본) | 없음 | |
+| `air_filter` | 에어 필터 막힘 | 같은 토출량에서 회전수·전력 상승 |
+| `oil_filter` | 오일 필터 막힘 | 오일 압력 하락 (토출 압력과의 차이 증가) |
+| `cooler` | 쿨러 오염 | 오일·출구 온도 상승, 심하면 과열 정지 |
+| `bearing` | 베어링 열화 | 진동 상승 (뒤로 갈수록 빠르게) |
+| `oil` | 오일 열화 | 출구 온도와 오일 온도의 차이 증가 |
+| `mixed` | 에어 필터 + 베어링 | |
+
+`--faults`의 기본 설정은 하루 동안 정상으로 돌다가 고장이 시작되고, 모터 운전 시간 72시간(`mixed`는 96~120시간)에 걸쳐
+100%까지 진행한다. ×60이면 전체가 실제 시간으로 약 2시간이다(`mixed`는 약 2시간 반). 시작 시각, 진행 기간, 영향의 크기는 `config/faults.yaml`에서 바꾼다.
+
+정답 라벨은 실행할 때마다 `data/labels/`에 CSV로 남는다. `ts`가 수집기 DB의 `ts`와 같은 기준이라 바로 맞춰 볼 수 있다.
+
+| 열 | 내용 |
+|---|---|
+| `ts` | 실제 시각 (유닉스) |
+| `sim_h` | 시뮬레이션 경과 시간 |
+| `event` | `run_start`, `fault_start`, `progress`(진행률 1%p마다), `fault_clear`, `run_end` |
+| `fault` | 고장 종류 (`run_start`에서는 시나리오 이름) |
+| `severity` | 진행률 0~1 |
+
+강제 종료하면 `run_end`가 없을 수 있다. **라벨은 채점용이며 예지보전 시스템은 읽지 않는다.** 고장을 끈 뒤에도 온도는 서서히 돌아오므로, 채점할 때
+`fault_clear` 직후는 정상 구간에서 빼는 것이 좋다.
 
 ### 대시보드 화면
 
@@ -31,10 +91,11 @@ uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 | 정비 | 운전 시간 기준 정비 항목별 상태 |
 | 에너지 | 전력량, 공기량, CO₂, 비용과 일별 추이 (7일·30일) |
 | 보고서 | 일별 집계와 측정 데이터 CSV 내려받기 |
+| 고장 시험 | 고장별 ON/OFF, 알람 리셋 (`allow_fault_test: true`일 때만) |
 
 등급 기준, 정비 주기, CO₂ 계수, 전기 단가는 `config/pdm.yaml`에 있으며 **모두 임시값이다.**
 
-배속을 쓸 때는 화면의 "시간 배속"을 `--speed`와 같게 맞춘다. 시간·전력량 집계뿐 아니라 하루의 길이도
+따로 실행할 때는 화면의 "시간 배속"을 `--speed`와 같게 맞춘다(`launcher`는 자동으로 맞춘다). 시간·전력량 집계뿐 아니라 하루의 길이도
 이 값으로 정해진다. ×60이면 실제 24분이 하루, 12시간이 30일이다. 배속이 1이면 현지 자정이 하루의 경계다.
 
 | 지표 | 정의 |
@@ -54,13 +115,16 @@ uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 | `register_map.yaml` | Modbus 레지스터 맵 (초안, 실제 Elektronikon 맵 아님) |
 | `ga_vsd.yaml` | 기종·제어·센서 파라미터 (37 kW급 추정치, 데이터시트 값 아님) |
 | `scenario.yaml` | 하루 공기 수요, 주위 온도 |
-| `simulator.yaml` | 시뮬레이터 주소·포트, 배속, 난수 시드 |
+| `faults.yaml` | 고장별 영향과 `--faults` 시나리오 (추정치) |
+| `fault_panel.yaml` | 고장 시험용 가상 장치의 주소와 진행 속도 |
+| `simulator.yaml` | 시뮬레이터 주소·포트, 배속, 난수 시드, 고장 시나리오, 라벨 폴더 |
 | `pdm.yaml` | 수집 대상 주소·포트, 폴링 주기, DB 경로 |
 
 ## 구조
 
-- `simulator/`: 시나리오 → 제어기 → 물리 모델 → 센서 → Modbus TCP 서버
-- `pdm/`: 수집기 → SQLite → 집계(`analytics.py`, `history.py`) → 대시보드(`dashboard.py`, `views/`), 운전 명령 전송(`commander.py`)
+- `simulator/`: 시나리오·고장 주입기(`faults.py`) → 제어기 → 물리 모델 → 센서 → Modbus TCP 서버, 정답 라벨 로그(`labels.py`)
+- `pdm/`: 수집기 → SQLite → 집계(`analytics.py`, `history.py`) → 대시보드(`dashboard.py`, `views/`), 운전 명령 전송(`commander.py`), 고장 시험 명령(`fault_test.py`)
+- `launcher.py`: 위 프로세스들을 한 번에 실행
 - `common/`: 설정 로딩과 레지스터 변환. 양쪽이 같은 맵 파일을 해석하기 위한 코드이며, 실행 중 데이터는 Modbus TCP로만 오간다.
 
 ## 참고
