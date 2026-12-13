@@ -5,7 +5,7 @@
 ## 프로젝트 목표
 아트라스콥코 GA VSD(오일 주입식 스크류, 가변속) 컴프레서를 PC에서 흉내 내는 시뮬레이터를 만들고,
 Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
-최종적으로는 시뮬레이터 자리에 실물 GA(Elektronikon 컨트롤러, Smart2Net 경유)를 연결해도
+최종적으로는 시뮬레이터 자리에 실물 GA(Elektronikon 컨트롤러, SMART2NET+ 경유)를 연결해도
 예지보전 쪽 코드를 수정 없이 재사용하는 것이 목표다.
 
 ## 지금까지 결정된 사항
@@ -21,13 +21,22 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 [시뮬레이터 PC — 가짜 GA VSD]
   운전 시나리오 (공장 공기 수요 프로필, 주위 온도)  ─┐
   고장 주입기 (열화 시나리오, 정답 라벨 로그)       ─┼─> 물리 모델 (컴프레서 본체 + VSD 제어 로직)
-                                                  └─> Modbus TCP 서버 (레지스터 맵, = Elektronikon 통신부)
+                                                  └─> Modbus TCP 서버 (레지스터 맵, = 실물의 SMART2NET+ 게이트웨이)
                                                             │  Modbus TCP
 [예지보전 시스템]                                           ▼
   수집기 (Modbus 클라이언트, 1초 폴링) → 저장소 → 이상탐지/RUL 모델 → 대시보드·알람
 ```
 - 컴프레서 역할 = 물리 모델 + Modbus TCP 서버.
 - 운전 시나리오 = 공장 환경, 고장 주입기 = 시간과 마모.
+- 예지보전 시스템(수집기, 저장소, 대시보드)은 실물에서 공장 안의 PC 한 대에 설치한다고 가정한다.
+
+### 실물 연결 방법
+`GA 75 VSD+ (Elektronikon) → SMART2NET+ → 공장 내부망(이더넷, Modbus TCP) → 공장 PC`
+- 게이트웨이 SMART2NET+에 SMART2SCADA 라이선스를 더해 쓴다. Elektronikon이 PC와 직접 Modbus TCP로 통신하는 것이 아니다. 시뮬레이터는 둘을 하나로 합쳐 흉내 낸다.
+- 리시버 탱크와 공장은 공기 배관으로만 이어지며 통신하지 않는다.
+- 설치 후 매핑 문서와 CSV를 받는다. 항목마다 단위·데이터 형식·배율을 바꿀 수 있고, 없는 신호는 4-20 mA 센서 입력(옵션)으로 보완할 수 있다.
+- 미확인: 보유 Elektronikon 모델의 지원 여부, 전력·토출량·진동 제공 여부, 원격 운전 ON/OFF 가능 여부.
+- 출처: SMART2SCADA 데이터시트 2935 0222 20 (2021-11)
 
 ## 진행 상황
 - [x] 1단계: 정상 운전 골격 (시뮬레이터, 수집기, 저장, 대시보드, ON/OFF 제어)
@@ -73,7 +82,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - 이상탐지·RUL 모델 개발 및 조기 탐지 시간·오탐률 평가.
 
 ## 레지스터 맵 (초안 — 실제 Elektronikon 맵 아님)
-레지스터 맵은 반드시 설정 파일(`config/register_map.yaml`)로 분리한다. 실물 맵은 장비마다 아트라스콥코가 발급하는 "Modbus Address Mapping" 문서를 받아 교체한다.
+레지스터 맵은 반드시 설정 파일(`config/register_map.yaml`)로 분리한다. 실물 맵은 SMART2SCADA 설치 후 받는 매핑 문서(CSV)로 교체한다 (Mk5 Gateway를 쓰면 장비마다 발급하는 "Modbus Address Mapping" 문서).
 주소와 배율은 이 파일만 바꾸면 되지만, 운전 상태·고장 코드·운전 명령의 변환, 센서 고장값(32767) 처리, 실물에 없는 신호의 처리는 코드 수정도 필요하다 (MkIV Modbus 설명서 기준. 실물 컨트롤러에서 다시 확인한다).
 
 | 주소 | 신호 | 단위 | 스케일 |
@@ -137,4 +146,5 @@ AtlasCopcoSim/
 - VSD: Variable Speed Drive, 가변속 구동
 - RUL: Remaining Useful Life, 잔여 수명
 - Elektronikon: 아트라스콥코 컴프레서 컨트롤러
-- Smart2Net/Smart2Scada: 아트라스콥코 기기를 Modbus TCP·EtherNet/IP·OPC-UA로 플랜트 시스템에 연결하는 패키지
+- SMART2NET+: 컴프레서와 공장 내부망을 잇는 아트라스콥코의 게이트웨이 장치 (벽걸이형)
+- SMART2SCADA: SMART2NET+나 OPTIMIZER 4.0에 더하는 라이선스. Modbus TCP, EtherNet/IP 등으로 데이터를 내보낸다

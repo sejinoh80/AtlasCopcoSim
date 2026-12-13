@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1020" font-size="16" fill="#f2f6f8"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1096" font-size="16" fill="#f2f6f8"
      font-family="'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif">
   <title>AtlasCopcoSim 아키텍처</title>
-  <desc>시뮬레이터가 GA 75 VSD+와 그 컨트롤러 Elektronikon을 흉내 내고, 예지보전 시스템의 수집기와 대시보드가 Modbus TCP로 연결된다. 예지보전 시스템은 공장 안의 PC에 설치된다고 가정하며, 지금은 모두 한 PC에서 실행한다.</desc>
+  <desc>시뮬레이터가 GA 75 VSD+와 그 컨트롤러 Elektronikon을 흉내 내고, 예지보전 시스템의 수집기와 대시보드가 게이트웨이를 거쳐 Modbus TCP로 연결된다. 실물에서는 SMART2NET+가 게이트웨이를 맡는다. 예지보전 시스템은 공장 안의 PC에 설치된다고 가정하며, 지금은 모두 한 PC에서 실행한다.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#4db5f5"/></marker>
     <marker id="orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#f6a04d"/></marker>
@@ -14,12 +14,11 @@
     <linearGradient id="key" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b929a"/><stop offset="1" stop-color="#a3a9b0"/></linearGradient>
     <pattern id="mesh" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#20252f"/><path d="M0 0 L12 12 M12 0 L0 12" stroke="#4b5263" stroke-width="2"/></pattern>
   </defs>
-  <rect width="1000" height="1020" rx="12" fill="#111b24"/>
+  <rect width="1000" height="1096" rx="12" fill="#111b24"/>
 
   <!-- 시뮬레이터 -->
-  <rect x="20" y="20" width="960" height="580" rx="10" fill="#1c2c38" stroke="#3a5363"/>
-  <text x="42" y="54" font-size="21" font-weight="700">시뮬레이터</text>
-  <text x="158" y="54" fill="#a9bac5">가짜 GA 75 VSD+. 나중에 실물로 바꿔 연결할 자리</text>
+  <rect x="20" y="20" width="960" height="656" rx="10" fill="#1c2c38" stroke="#3a5363"/>
+  <text x="42" y="54" font-size="21" font-weight="700">GA 75 VSD+ 시뮬레이터</text>
   <rect x="648" y="33" width="312" height="32" rx="16" fill="#f2b632"/>
   <text x="804" y="55" text-anchor="middle" font-weight="700" fill="#1c2c38">시뮬레이션: 모두 한 PC에서 실행</text>
 
@@ -118,7 +117,17 @@
   <text x="84" y="471" font-size="15" fill="#c9d5dc">회전수 조절, 과열 시 정지</text>
   <rect x="72" y="492" width="210" height="60" rx="5" fill="#17425f"/>
   <text x="84" y="516" font-weight="700">통신</text>
-  <text x="84" y="539" font-size="15" fill="#d3e6f2">Modbus TCP 서버</text>
+  <text x="84" y="539" font-size="15" fill="#d3e6f2">측정값 전달, 명령 수신</text>
+
+  <!-- 게이트웨이: 실물에서는 GA 75 VSD+ 밖의 별도 장치 -->
+  <rect x="40" y="596" width="570" height="62" rx="6" fill="#17425f" stroke="#2f9bea" stroke-width="2"/>
+  <text x="60" y="622" font-size="18" font-weight="700" fill="#6cc0fa">게이트웨이</text>
+  <text x="60" y="646" font-size="15" fill="#d3e6f2">Modbus TCP 서버</text>
+  <text x="590" y="622" text-anchor="end" font-weight="700">실물에서는 SMART2NET+</text>
+  <text x="590" y="646" text-anchor="end" font-size="15" fill="#d3e6f2">컴프레서와 공장 내부망을 잇는 별도 장치</text>
+  <path d="M130 552 V592 M250 594 V558" stroke="#111b24" stroke-width="8"/>
+  <path d="M130 552 V591" stroke="#4db5f5" stroke-width="3" marker-end="url(#blue)"/>
+  <path d="M250 595 V557" stroke="#f6a04d" stroke-width="3" marker-end="url(#orange)"/>
 
   <!-- 컨트롤러 <-> 본체 -->
   <text x="350" y="435" text-anchor="middle" font-size="15">회전수 지시</text>
@@ -127,33 +136,34 @@
   <text x="350" y="493" text-anchor="middle" font-size="15">센서 값</text>
 
   <!-- 공기 배관 -->
-  <path d="M599 405 H680 M760 405 H800" stroke="#0a9bd6" stroke-width="13"/>
+  <path d="M599 430 H674 M710 430 H792" stroke="#0a9bd6" stroke-width="11"/>
+  <text x="752" y="415" text-anchor="middle" font-size="15" fill="#9fd6ee">공기 배관</text>
+  <text x="752" y="454" text-anchor="middle" font-size="15" fill="#a9bac5">통신 아님</text>
   <path d="M500 138 V206" stroke="#a9bac5" stroke-width="3" marker-end="url(#gray)"/>
 
   <!-- 리시버 탱크 -->
-  <g transform="translate(187 174.4) scale(1.3)">
+  <g transform="translate(466.5 356.4) scale(0.55)">
     <path d="M384 230 L376 252 M436 230 L444 252" stroke="#a9b6bf" stroke-width="7"/>
     <rect x="370" y="92" width="80" height="140" rx="34" fill="#a9b6bf"/>
     <rect x="382" y="104" width="12" height="116" rx="6" fill="#d5dde2"/>
     <circle cx="410" cy="76" r="15" fill="#0f1820" stroke="#a9b6bf" stroke-width="3"/>
     <path d="M410 76 L418 68" stroke="#e5484d" stroke-width="3"/>
   </g>
-  <text x="720" y="536" text-anchor="middle" font-weight="700">리시버 탱크</text>
-  <text x="720" y="559" text-anchor="middle" font-size="15" fill="#a9bac5">압축 공기 저장</text>
+  <text x="694" y="520" text-anchor="middle" font-size="15" fill="#c9d5dc">리시버 탱크</text>
 
   <!-- 공장 -->
   <g transform="translate(99.2 214.5) scale(1.15)">
     <path d="M600 250 V108 L648 78 V108 L696 78 V108 L744 78 V250 Z" fill="#7b8a96"/>
     <path d="M620 140 h26 v22 h-26z M662 140 h26 v22 h-26z M704 140 h26 v22 h-26z M620 195 h26 v22 h-26z M662 195 h26 v22 h-26z M704 195 h26 v22 h-26z" fill="#22323f"/>
   </g>
-  <text x="888" y="536" text-anchor="middle" font-weight="700">공장</text>
-  <text x="888" y="559" text-anchor="middle" font-size="15" fill="#a9bac5">공기 사용</text>
+  <text x="896" y="536" text-anchor="middle" font-weight="700">공장</text>
+  <text x="896" y="559" text-anchor="middle" font-size="15" fill="#a9bac5">공기 사용</text>
 
   <!-- 공장 창문에서 예지보전 시스템 전체(초록 테두리)로 투영: 설치 위치 표시. 통신선이 아니므로 Modbus TCP 띠 뒤로 지나간다 -->
   <path d="M909 439 H939 V464 H909 Z" fill="#5bd98a"/>
-  <g><path d="M909 464 L662 760 H970 L939 464 Z" fill="#5bd98a" fill-opacity="0.10"/>
-  <path d="M909 464 L662 760 M939 464 L970 760" stroke="#5bd98a" stroke-width="1.5" stroke-dasharray="5 4"/></g>
-  <g transform="translate(0 120)">
+  <g><path d="M909 464 L662 836 H970 L939 464 Z" fill="#5bd98a" fill-opacity="0.10"/>
+  <path d="M909 464 L662 836 M939 464 L970 836" stroke="#5bd98a" stroke-width="1.5" stroke-dasharray="5 4"/></g>
+  <g transform="translate(0 196)">
   <!-- Modbus TCP -->
   <rect x="20" y="500" width="960" height="52" rx="26" fill="#2f9bea"/>
   <text x="272" y="533" font-size="21" font-weight="700" fill="#fff">Modbus TCP</text>
@@ -167,21 +177,21 @@
   </g>
 
   <!-- 측정값, 명령 -->
-  <path d="M130 552 V814" stroke="#111b24" stroke-width="9"/>
-  <path d="M130 552 V814" stroke="#4db5f5" stroke-width="4" marker-end="url(#blue)"/>
-  <path d="M602 810 V726 H250 V558" stroke="#111b24" stroke-width="9" fill="none"/>
-  <path d="M602 810 V726 H250 V558" stroke="#f6a04d" stroke-width="4" fill="none" marker-end="url(#orange)"/>
-  <text x="142" y="702" font-weight="700" fill="#6cc0fa">측정값</text>
-  <text x="142" y="724" font-size="15" fill="#a9bac5">1초마다 읽기</text>
-  <text x="268" y="712" font-weight="700" fill="#f6a04d">운전 ON/OFF 명령</text>
-  <path d="M640 810 V109 H608" stroke="#111b24" stroke-width="9" fill="none"/>
-  <path d="M640 810 V109 H608" stroke="#f2777b" stroke-width="4" fill="none" marker-end="url(#red)"/>
-  <text x="626" y="695" text-anchor="end" font-weight="700" fill="#f2777b">고장 시험 명령</text>
-  <text x="626" y="716" text-anchor="end" font-size="15" fill="#a9bac5">시뮬레이터 전용</text>
-  <text x="826" y="706" text-anchor="middle" font-weight="700" fill="#5bd98a">공장 안의 PC를 확대한 모습</text>
-  <text x="826" y="729" text-anchor="middle" font-size="15" fill="#a9bac5">위치 표시이며 통신선이 아님</text>
+  <path d="M130 658 V890" stroke="#111b24" stroke-width="9"/>
+  <path d="M130 658 V890" stroke="#4db5f5" stroke-width="4" marker-end="url(#blue)"/>
+  <path d="M602 886 V802 H250 V664" stroke="#111b24" stroke-width="9" fill="none"/>
+  <path d="M602 886 V802 H250 V664" stroke="#f6a04d" stroke-width="4" fill="none" marker-end="url(#orange)"/>
+  <text x="142" y="778" font-weight="700" fill="#6cc0fa">측정값</text>
+  <text x="142" y="800" font-size="15" fill="#a9bac5">1초마다 읽기</text>
+  <text x="268" y="788" font-weight="700" fill="#f6a04d">운전 ON/OFF 명령</text>
+  <path d="M640 886 V109 H608" stroke="#111b24" stroke-width="9" fill="none"/>
+  <path d="M640 886 V109 H608" stroke="#f2777b" stroke-width="4" fill="none" marker-end="url(#red)"/>
+  <text x="626" y="771" text-anchor="end" font-weight="700" fill="#f2777b">고장 시험 명령</text>
+  <text x="626" y="792" text-anchor="end" font-size="15" fill="#a9bac5">시뮬레이터 전용</text>
+  <text x="826" y="782" text-anchor="middle" font-weight="700" fill="#5bd98a">공장 안의 PC를 확대한 모습</text>
+  <text x="826" y="805" text-anchor="middle" font-size="15" fill="#a9bac5">위치 표시이며 통신선이 아님</text>
 
-  <g transform="translate(0 120)">
+  <g transform="translate(0 196)">
   <!-- 수집기, 저장소 -->
   <rect x="50" y="700" width="160" height="84" rx="6" fill="#22323f" stroke="#5d7585"/>
   <text x="130" y="737" text-anchor="middle" font-size="18" font-weight="700">수집기</text>

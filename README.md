@@ -6,14 +6,15 @@ GA VSD 컴프레서 시뮬레이터(GA 75 VSD+ 기준)와 예지보전(PdM) 파�
 
 ## 아키텍처
 
-![GA 75 VSD+와 컨트롤러 Elektronikon을 흉내 낸 시뮬레이터가 Modbus TCP를 거쳐 예지보전 시스템의 수집기·대시보드와 연결된 구조](docs/architecture.svg)
+![GA 75 VSD+와 컨트롤러 Elektronikon을 흉내 낸 시뮬레이터가 게이트웨이와 Modbus TCP를 거쳐 예지보전 시스템의 수집기·대시보드와 연결된 구조](docs/architecture.svg)
 
 컴프레서와 컨트롤러의 생김새는 [GA 7-75 VSD+ 브로셔](https://www.atlascopco.com/content/dam/atlas-copco/compressor-technique/industrial-air/documents/brochures/air-compressors/oil-lubricated/GA7-75VSDplus_antwerp_leaflet_EN_2935098144.pdf)를 참고해 새로 그렸다. 화면의 값은 예시다.
 
 | 구성 요소 | 역할 | 코드 |
 |---|---|---|
 | GA 75 VSD+ | 공기를 압축하는 컴프레서. 시뮬레이터가 본체의 압력·온도·전력 등을 계산한다 | `simulator/physics.py` |
-| Elektronikon | GA 75 VSD+에 들어 있는 컨트롤러. 압력에 맞춰 회전수를 정하고, 과열되면 멈추고, 외부와 통신한다 | `simulator/controller.py`, `simulator/modbus_server.py` |
+| Elektronikon | GA 75 VSD+에 들어 있는 컨트롤러. 압력에 맞춰 회전수를 정하고, 과열되면 멈춘다 | `simulator/controller.py` |
+| 게이트웨이 | Elektronikon의 측정값을 Modbus TCP로 내보내고 명령을 받는다. 실물에서는 별도 장치인 SMART2NET+가 맡는다 | `simulator/modbus_server.py` |
 | Modbus TCP | 시뮬레이터와 예지보전 시스템을 잇는 통신 방식. 실행 중 데이터는 모두 이 길로만 오간다 | `config/register_map.yaml` |
 | 수집기, 저장소 | 1초마다 측정값을 읽어 SQLite에 쌓는다 | `pdm/collector.py`, `pdm/storage.py` |
 | 대시보드 | 저장된 측정값을 보여주고, 운전 ON/OFF와 고장 시험 명령을 보낸다 | `pdm/dashboard.py`, `pdm/views/` |
@@ -24,6 +25,21 @@ GA VSD 컴프레서 시뮬레이터(GA 75 VSD+ 기준)와 예지보전(PdM) 파�
 - **초록 테두리와 점선:** 공장 안의 PC를 확대한 것으로, 설치 위치를 나타내며 통신선이 아니다. 실물에서는 수집기, 저장소, 대시보드를 모두 이 PC에 설치한다고 가정한다. 컴프레서와 리시버 탱크도 같은 공장 안에 있다.
 
 지금은 시뮬레이션이라 컴프레서와 공장은 계산으로 흉내 낸 것이고, 모든 프로그램이 한 PC에서 실행된다. 수집기와 대시보드는 실물 GA에도 쓸 프로그램이다.
+
+### 실물 GA와 연결하는 방법
+
+실물 GA 75 VSD+는 공장 PC와 바로 연결되지 않는다. 아트라스콥코의 게이트웨이 SMART2NET+에 SMART2SCADA 라이선스를 더하면 공장 내부망에서 Modbus TCP로 읽을 수 있다.
+
+```
+GA 75 VSD+ (Elektronikon) ──> SMART2NET+ ──이더넷, Modbus TCP──> 공장 PC (수집기 → 저장소 → 대시보드)
+```
+
+- Modbus TCP로 통신하는 것은 게이트웨이뿐이다. 리시버 탱크와 공장은 공기 배관으로만 이어져 있다.
+- 설치가 끝나면 측정·제어 항목의 주소표(매핑)를 문서와 CSV로 받는다. 항목마다 단위, 데이터 형식, 배율을 바꿀 수 있다.
+- 없는 신호는 SMART2NET+의 4-20 mA 입력(옵션)에 센서를 달아 보완할 수 있다.
+- 연결하기 전에 아트라스콥코에 확인할 것: 보유한 Elektronikon 모델의 지원 여부, 전력·토출량·진동 제공 여부, 원격 운전 ON/OFF 가능 여부.
+
+출처: [SMART2SCADA 데이터시트](https://www.atlascopco.com/content/dam/atlas-copco/local-countries/austria/documents/SMART2SCADA_datasheet_En.pdf) (2935 0222 20, 2021년 11월)
 
 ## 실행
 
@@ -59,7 +75,7 @@ data/labels/20261213_181932_cooler.csv      # 정답 라벨과 시드
 돌릴 때는 따로 실행한다.
 
 ```bash
-uv run python -m simulator.main --speed 60     # 가짜 GA VSD
+uv run python -m simulator.main --speed 60     # GA VSD 시뮬레이터
 uv run python -m pdm.collector                 # 1초 폴링 → data/ga.sqlite (--database로 변경)
 uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 ```
