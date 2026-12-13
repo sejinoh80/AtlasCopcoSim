@@ -1,5 +1,6 @@
-"""대시보드: uv run streamlit run pdm/dashboard.py"""
+"""대시보드: uv run streamlit run pdm/dashboard.py [-- --time-scale 60]"""
 
+import argparse
 import sys
 import time
 from pathlib import Path
@@ -37,6 +38,11 @@ WINDOWED = {"assets": assets.render, "trends": trends.render}  # 표시 구간�
 WINDOWS = {"5분": 300, "30분": 1800, "2시간": 7200, "24시간": 86400}
 
 cfg = load_yaml("pdm.yaml")
+_parser = argparse.ArgumentParser()
+_parser.add_argument(
+    "--time-scale", type=float, default=cfg.get("time_scale", 1), help="시간 배속의 초깃값"
+)
+args, _ = _parser.parse_known_args()
 if cfg.get("allow_fault_test", False):
     VIEWS["faults"] = ("고장 시험", "science")
 
@@ -139,7 +145,7 @@ def toolbar(view: str) -> tuple[float, float]:
             window = st.segmented_control("표시 구간", list(WINDOWS), default=window) or window
             st.session_state["window"] = window  # 다른 화면에 다녀와도 유지
         time_scale = st.number_input(
-            "시간 배속", min_value=0.1, value=float(cfg.get("time_scale", 1)), format="%g",
+            "시간 배속", min_value=0.1, value=float(args.time_scale), format="%g",
             width=140, key="time_scale",
             help="시뮬레이터의 --speed와 같은 값으로 맞추세요. 시간·전력량 집계와 하루의 길이에 "
             "쓰입니다. 실물 GA는 1입니다.",

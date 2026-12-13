@@ -57,7 +57,12 @@ async def run(cfg: dict) -> None:
     compressor.update(machine.read_sensors())
     fault_device.update(fault_status(panel, faults))
     server = RegisterServer([compressor, fault_device], cfg["host"], cfg["port"])
-    await server.start()
+    try:
+        await server.start()
+    except RuntimeError as exc:
+        raise SystemExit(
+            f"{cfg['host']}:{cfg['port']}을 열 수 없습니다. 이미 실행 중인 시뮬레이터가 있는지 확인하세요."
+        ) from exc
     log.info("Modbus TCP %s:%s, 배속 x%g", cfg["host"], cfg["port"], cfg["speed"])
     labels = LabelLog(ROOT / cfg["label_dir"], faults.scenario, time.time())
     log.info("고장 시나리오 %s, 정답 라벨 %s", faults.scenario, labels.path)
