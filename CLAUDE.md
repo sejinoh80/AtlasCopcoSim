@@ -94,7 +94,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 
 ## Python 환경 (uv)
 - 가상환경과 패키지 관리는 **uv**로 한다. pip·venv·conda를 직접 쓰지 않는다.
-- 초기화: 프로젝트 폴더에서 `uv init` → `uv python pin 3.11` (또는 그 이상)
+- 초기화: 프로젝트 폴더에서 `uv init` → `uv python pin 3.12` (또는 그 이상)
 - 패키지 추가: `uv add pymodbus numpy pyyaml` / 개발용: `uv add --dev pytest`
 - 의존성은 `pyproject.toml`과 `uv.lock`으로 관리한다 (requirements.txt 사용 안 함). `uv.lock`도 git에 커밋한다.
 - 실행은 항상 `uv run`으로 한다. 예: `uv run python -m simulator.main`, `uv run python -m pdm.collector`, `uv run pytest`
@@ -102,7 +102,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - `.venv/`는 `.gitignore`에 넣는다.
 
 ## 개발 원칙
-- 언어: Python 3.11+. 주요 라이브러리: pymodbus, numpy, pyyaml (필요 시 CoolProp).
+- 언어: Python 3.12+. 주요 라이브러리: pymodbus, numpy, pyyaml, pandas, streamlit, altair (필요 시 CoolProp).
 - 개발 중 Modbus 포트는 5020 사용 (502는 관리자 권한 필요). 포트·IP는 설정 파일로.
 - 시뮬레이션 시간 배속 옵션(예: ×60)을 둬서 하루 패턴을 빠르게 확인할 수 있게 한다.
 - 기종 파라미터(정격 출력, 최대/최저 회전수, FAD 등)는 `config/ga_vsd.yaml`로 분리.
@@ -110,19 +110,24 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - 커밋 메시지는 영어로 쓴다 (제목은 명령형, 예: `Add fault injector`). 코드 주석과 문서는 한글로 쓴다.
 - 각 모듈에 간단한 테스트를 둔다 (물리 모델 정상상태 수렴, 레지스터 스케일 왕복 변환 등).
 
-## 권장 폴더 구조
+## 폴더 구조
 ```
 AtlasCopcoSim/
   CLAUDE.md
+  README.md
   pyproject.toml   # uv가 관리
   uv.lock          # uv가 생성, git에 커밋
   .python-version  # uv python pin으로 생성
   .venv/           # uv가 생성, git 제외
-  config/          # ga_vsd.yaml, register_map.yaml, scenario.yaml
-  simulator/       # scenario.py, physics.py, controller.py, modbus_server.py, main.py
-  pdm/             # collector.py, storage.py, dashboard.py
+  .streamlit/      # 대시보드 색상 테마
+  launcher.py      # 시뮬레이터 + 수집기 + 대시보드를 한 번에 실행
+  config/          # ga_vsd, register_map, scenario, faults, fault_panel, simulator, pdm (.yaml)
+  common/          # 양쪽이 함께 쓰는 설정 로딩과 레지스터 변환 (config.py, register_map.py, fault_panel.py)
+  simulator/       # scenario.py, physics.py, controller.py, faults.py, machine.py, labels.py, modbus_server.py, main.py
+  pdm/             # collector.py, storage.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
+    views/         # 대시보드 화면별 코드
   tests/
-  README.md
+  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨)
 ```
 
 ## 용어
