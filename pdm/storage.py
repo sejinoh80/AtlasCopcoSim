@@ -7,8 +7,11 @@ import pandas as pd
 
 
 class Storage:
-    def __init__(self, path: str | Path, signals: list[str]):
-        """신호마다 열 하나. 레지스터 맵에 새 신호가 생기면 열을 추가한다."""
+    def __init__(self, path: str | Path, signals: list[str], time_scale: float | None = None):
+        """신호마다 열 하나. 레지스터 맵에 새 신호가 생기면 열을 추가한다.
+
+        time_scale(시간 배속)을 알면 함께 남겨, 나중에 이 파일만으로 시간을 환산할 수 있게 한다.
+        """
         bad = [s for s in signals if not s.isidentifier()]
         if bad:
             raise ValueError(f"열 이름으로 쓸 수 없는 신호 이름: {bad}")
@@ -21,6 +24,11 @@ class Storage:
         for s in signals:
             if s not in existing:
                 self._db.execute(f'ALTER TABLE measurements ADD COLUMN "{s}" REAL')
+        if time_scale is not None:
+            self._db.execute("CREATE TABLE IF NOT EXISTS run_info (name TEXT PRIMARY KEY, value REAL)")
+            self._db.execute(
+                "INSERT OR REPLACE INTO run_info VALUES ('time_scale', ?)", (time_scale,)
+            )
         self._db.commit()
         columns = ", ".join(f'"{s}"' for s in signals)
         marks = ", ".join("?" * (len(signals) + 1))
@@ -37,6 +45,16 @@ class Storage:
 def read_latest(path: str | Path) -> pd.DataFrame:
     """가장 최근 측정값 한 행. 데이터가 없으면 빈 표."""
     return _query(path, "SELECT * FROM measurements ORDER BY ts DESC LIMIT 1")
+
+
+def read_time_scale(path: str | Path) -> float | None:
+    """수집할 때 기록한 시간 배속. 파일이나 기록이 없으면 None."""
+    if not Path(path).exists():
+        return None
+    if _query(path, "SELECT name FROM sqlite_master WHERE name = 'run_info'").empty:
+        return None
+    values = _query(path, "SELECT value FROM run_info WHERE name = 'time_scale'")["value"]
+    return None if values.empty else float(values.iloc[0])
 
 
 def read_first_ts(path: str | Path) -> float | None:

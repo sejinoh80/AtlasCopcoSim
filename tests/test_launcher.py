@@ -3,6 +3,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -17,10 +18,23 @@ def py(code: str) -> list[str]:
 
 
 def test_speed_reaches_simulator_and_dashboard():
-    commands = build_commands(parse_args(["--speed", "60", "--faults", "cooler"]))
+    commands = build_commands(parse_args(["--speed", "60", "--faults", "cooler", "--seed", "7"]))
     assert list(commands) == ["시뮬레이터", "수집기", "대시보드"]
-    assert commands["시뮬레이터"][-4:] == ["--speed", "60", "--faults", "cooler"]
-    assert commands["대시보드"][-3:] == ["--", "--time-scale", "60"]
+    assert commands["시뮬레이터"][-6:] == ["--speed", "60", "--faults", "cooler", "--seed", "7"]
+    assert commands["대시보드"][-2:] == ["--time-scale", "60"]
+
+
+def test_each_run_gets_its_own_database_without_leaking_fault():
+    commands = build_commands(parse_args(["--faults", "cooler"]))
+
+    def option(name: str, flag: str) -> str:
+        return commands[name][commands[name].index(flag) + 1]
+
+    database = option("수집기", "--database")
+    assert database == option("대시보드", "--database")
+    assert Path(database).stem == option("시뮬레이터", "--run-id")  # 라벨 파일과 짝
+    for name in ("수집기", "대시보드"):  # 예지보전 쪽은 정답을 몰라야 한다
+        assert "cooler" not in " ".join(commands[name])
 
 
 def test_default_speed_comes_from_simulator_config():
@@ -31,11 +45,16 @@ def test_default_speed_comes_from_simulator_config():
 def test_without_simulator_dashboard_keeps_its_own_time_scale():
     commands = build_commands(parse_args(["--no-sim"]))
     assert list(commands) == ["수집기", "대시보드"]
-    assert "--time-scale" not in commands["대시보드"]
+    for command in commands.values():  # 실물 GA는 설정 파일의 DB에 이어서 쌓는다
+        assert "--time-scale" not in command and "--database" not in command
 
 
 @pytest.mark.parametrize(
-    "argv", [["--no-sim", "--speed", "60"], ["--no-sim", "--faults", "cooler"], ["--speed", "0"]]
+    "argv",
+    [
+        ["--no-sim", "--speed", "60"], ["--no-sim", "--faults", "cooler"], ["--no-sim", "--seed", "0"],
+        ["--speed", "0"], ["--seed", "-1"],
+    ],
 )
 def test_bad_arguments(argv):
     with pytest.raises(SystemExit):

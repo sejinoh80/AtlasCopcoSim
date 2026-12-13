@@ -1,8 +1,9 @@
-"""Modbus TCP 수집기: uv run python -m pdm.collector
+"""Modbus TCP 수집기: uv run python -m pdm.collector [--database data/runs/시험.sqlite]
 
 시뮬레이터든 실물 GA든 레지스터 맵만 맞으면 같은 코드로 동작한다.
 """
 
+import argparse
 import logging
 import time
 
@@ -46,9 +47,9 @@ class Collector:
         self._client.close()
 
 
-def run(cfg: dict) -> None:
+def run(cfg: dict, time_scale: float | None = None) -> None:
     regmap = RegisterMap.load()
-    storage = Storage(ROOT / cfg["database"], [r.name for r in regmap.registers])
+    storage = Storage(ROOT / cfg["database"], [r.name for r in regmap.registers], time_scale)
     collector = Collector(regmap, **cfg["modbus"])
     interval = cfg["poll_interval_s"]
     connected = None
@@ -76,10 +77,17 @@ def run(cfg: dict) -> None:
 
 
 def main() -> None:
+    cfg = load_yaml("pdm.yaml")
+    parser = argparse.ArgumentParser(description="Modbus TCP 수집기")
+    parser.add_argument("--database", help="저장할 DB 파일. 생략하면 config/pdm.yaml의 database")
+    parser.add_argument("--time-scale", type=float, help="DB에 남길 시간 배속 (시뮬레이터의 --speed)")
+    args = parser.parse_args()
+    if args.database:
+        cfg["database"] = args.database
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     logging.getLogger("pymodbus").setLevel(logging.CRITICAL)
     try:
-        run(load_yaml("pdm.yaml"))
+        run(cfg, args.time_scale)
     except KeyboardInterrupt:
         log.info("종료")
 

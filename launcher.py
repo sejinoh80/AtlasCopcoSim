@@ -1,7 +1,10 @@
-"""한 번에 실행: uv run python -m launcher [--speed 60] [--faults cooler] [--no-sim]
+"""한 번에 실행: uv run python -m launcher [--speed 60] [--faults cooler] [--seed 1] [--no-sim]
 
 시뮬레이터, 수집기, 대시보드를 각각 별도 프로세스로 띄우고 로그를 한 터미널에 모은다.
 프로세스끼리는 여전히 Modbus TCP로만 통신한다.
+
+시뮬레이터를 띄울 때는 실행마다 측정 DB를 새로 만든다. 실행 번호(시작 시각)가 같은 라벨 파일과 짝이다.
+DB 쪽에는 정답이 새지 않도록 고장 시나리오 이름을 넘기지 않는다.
 """
 
 import argparse
@@ -10,9 +13,11 @@ import signal
 import subprocess
 import sys
 import threading
+from datetime import datetime
 
 from common.config import ROOT, load_yaml
 
+RUN_DIR = "data/runs"  # 실행별 측정 DB
 POLL_S = 0.2
 # 기본은 Ctrl+C와 같은 SIGINT (정답 라벨의 run_end 기록 등 마무리를 한다).
 # Streamlit은 시작 도중 SIGINT를 받으면 긴 오류를 출력하므로 SIGTERM으로 끝낸다.
@@ -27,15 +32,21 @@ def build_commands(args: argparse.Namespace) -> dict[str, list[str]]:
         sys.executable, "-m", "streamlit", "run", "pdm/dashboard.py",
         "--server.showEmailPrompt", "false",  # 처음 쓰는 PC에서 입력을 기다리며 멈추지 않게
     ]
+    collector = [sys.executable, "-m", "pdm.collector"]
     commands = {}
     if not args.no_sim:
         speed = load_yaml("simulator.yaml")["speed"] if args.speed is None else args.speed
-        simulator += ["--speed", f"{speed:g}"]
+        run_id = f"{datetime.now():%Y%m%d_%H%M%S}"
+        database = f"{RUN_DIR}/{run_id}.sqlite"
+        simulator += ["--run-id", run_id, "--speed", f"{speed:g}"]
         if args.faults:
             simulator += ["--faults", args.faults]
-        dashboard += ["--", "--time-scale", f"{speed:g}"]
+        if args.seed is not None:
+            simulator += ["--seed", str(args.seed)]
+        collector += ["--database", database, "--time-scale", f"{speed:g}"]
+        dashboard += ["--", "--database", database, "--time-scale", f"{speed:g}"]
         commands["시뮬레이터"] = simulator
-    commands["수집기"] = [sys.executable, "-m", "pdm.collector"]
+    commands["수집기"] = collector
     commands["대시보드"] = dashboard
     return commands
 
@@ -105,14 +116,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--faults", choices=load_yaml("faults.yaml")["scenarios"], help="고장 시나리오 (config/faults.yaml)"
     )
+    parser.add_argument("--seed", type=int, help="난수 시드. 수요 변동과 센서 잡음이 달라진다")
     parser.add_argument(
         "--no-sim", action="store_true", help="시뮬레이터 없이 수집기와 대시보드만 (실물 GA 연결용)"
     )
     args = parser.parse_args(argv)
-    if args.no_sim and (args.speed is not None or args.faults):
-        parser.error("--speed와 --faults는 시뮬레이터용이라 --no-sim과 함께 쓸 수 없습니다")
+    if args.no_sim and (args.speed is not None or args.faults or args.seed is not None):
+        parser.error("--speed, --faults, --seed는 시뮬레이터용이라 --no-sim과 함께 쓸 수 없습니다")
     if args.speed is not None and args.speed <= 0:
         parser.error("--speed는 0보다 커야 합니다")
+    if args.seed is not None and args.seed < 0:
+        parser.error("--seed는 0 이상이어야 합니다")
     return args
 
 

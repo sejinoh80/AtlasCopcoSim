@@ -18,7 +18,19 @@ uv run python -m launcher --speed 60     # 시뮬레이터 + 수집기 + 대시�
 |---|---|
 | `--speed 60` | 시간 배속. 대시보드의 "시간 배속" 초깃값에도 적용된다. 생략하면 `config/simulator.yaml`의 값 |
 | `--faults cooler` | 고장 시나리오 (아래 "고장 주입" 참고) |
+| `--seed 1` | 난수 시드. 수요 변동과 센서 잡음이 달라진다. 생략하면 `config/simulator.yaml`의 값 |
 | `--no-sim` | 수집기와 대시보드만 실행. 실물 GA에 연결할 때 쓴다 |
+
+시뮬레이터를 띄우면 실행마다 측정 DB가 새로 생기고, 시작 시각이 같은 정답 라벨과 짝이 된다. 대시보드도 이번 실행의 기록만 보여준다.
+`--no-sim`은 실물 GA의 기록이 이어지도록 항상 `config/pdm.yaml`의 `database`에 쌓는다.
+
+```
+data/runs/20261213_181932.sqlite            # 측정값과 시간 배속. 고장 이름은 넣지 않는다
+data/labels/20261213_181932_cooler.csv      # 정답 라벨과 시드
+```
+
+지난 실행은 `uv run streamlit run pdm/dashboard.py -- --database data/runs/20261213_181932.sqlite`로 다시 볼 수 있다.
+배속은 DB에 기록된 값이 자동으로 적용된다.
 
 배속을 바꿔 다시 실행했다면 열려 있던 대시보드 탭을 새로고침한다. 그대로 두면 이전 배속이 남는다.
 
@@ -27,7 +39,7 @@ uv run python -m launcher --speed 60     # 시뮬레이터 + 수집기 + 대시�
 
 ```bash
 uv run python -m simulator.main --speed 60     # 가짜 GA VSD
-uv run python -m pdm.collector                 # 1초 폴링 → data/pdm.sqlite
+uv run python -m pdm.collector                 # 1초 폴링 → data/pdm.sqlite (--database로 변경)
 uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 ```
 
@@ -75,6 +87,10 @@ uv run python -m launcher --speed 60 --faults cooler
 | `event` | `run_start`, `fault_start`, `progress`(진행률 1%p마다), `fault_clear`, `run_end` |
 | `fault` | 고장 종류 (`run_start`에서는 시나리오 이름) |
 | `severity` | 진행률 0~1 |
+| `seed` | 난수 시드 (`run_start`에만) |
+
+학습용과 시험용 데이터는 `--seed`를 서로 다르게 해서 만든다. 시드가 같으면 수요 변동이 똑같아 성능이 실제보다 좋게 나온다.
+같은 시드로 다시 실행해도 수집 시점이 조금씩 달라 측정값이 완전히 같지는 않다.
 
 강제 종료하면 `run_end`가 없을 수 있다. **라벨은 채점용이며 예지보전 시스템은 읽지 않는다.** 고장을 끈 뒤에도 온도는 서서히 돌아오므로, 채점할 때
 `fault_clear` 직후는 정상 구간에서 빼는 것이 좋다.

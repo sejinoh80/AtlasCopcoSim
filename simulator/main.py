@@ -1,4 +1,4 @@
-"""시뮬레이터 실행: uv run python -m simulator.main [--speed 60] [--faults cooler]"""
+"""시뮬레이터 실행: uv run python -m simulator.main [--speed 60] [--faults cooler] [--seed 1]"""
 
 import argparse
 import asyncio
@@ -64,8 +64,10 @@ async def run(cfg: dict) -> None:
             f"{cfg['host']}:{cfg['port']}을 열 수 없습니다. 이미 실행 중인 시뮬레이터가 있는지 확인하세요."
         ) from exc
     log.info("Modbus TCP %s:%s, 배속 x%g", cfg["host"], cfg["port"], cfg["speed"])
-    labels = LabelLog(ROOT / cfg["label_dir"], faults.scenario, time.time())
-    log.info("고장 시나리오 %s, 정답 라벨 %s", faults.scenario, labels.path)
+    labels = LabelLog(
+        ROOT / cfg["label_dir"], faults.scenario, time.time(), cfg["seed"], cfg.get("run_id")
+    )
+    log.info("고장 시나리오 %s, 시드 %s, 정답 라벨 %s", faults.scenario, cfg["seed"], labels.path)
 
     last = time.monotonic()
     next_log = last
@@ -128,10 +130,14 @@ def main() -> None:
     parser.add_argument(
         "--faults", choices=load_yaml("faults.yaml")["scenarios"], help="고장 시나리오 (config/faults.yaml)"
     )
+    parser.add_argument("--seed", type=int, help="난수 시드. 수요 변동과 센서 잡음이 달라진다")
+    parser.add_argument("--run-id", help="라벨 파일 이름의 앞부분. 생략하면 시작 시각")
     args = parser.parse_args()
     cfg |= {k: v for k, v in vars(args).items() if v is not None}
     if cfg["speed"] <= 0:
         parser.error("--speed는 0보다 커야 합니다")
+    if cfg["seed"] is not None and cfg["seed"] < 0:
+        parser.error("--seed는 0 이상이어야 합니다")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     try:

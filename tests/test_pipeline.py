@@ -9,7 +9,7 @@ from common.config import ROOT
 from common.register_map import RegisterMap
 from pdm.collector import Collector
 from pdm.commander import send_run_command
-from pdm.storage import Storage, read_latest, read_since
+from pdm.storage import Storage, read_latest, read_since, read_time_scale
 from simulator.modbus_server import RegisterDevice, RegisterServer
 from tests.test_register_map import VALUES
 
@@ -61,6 +61,15 @@ def test_modbus_to_storage(tmp_path):
     assert list(df["motor_speed"]) == [3210, 1500]
     assert list(read_since(db, 1.5)["ts"]) == [2.0]
     assert list(read_latest(db)["ts"]) == [2.0]
+
+
+def test_time_scale_is_kept_with_data(tmp_path):
+    assert read_time_scale(tmp_path / "missing.sqlite") is None
+    Storage(tmp_path / "old.sqlite", ["power"]).close()
+    assert read_time_scale(tmp_path / "old.sqlite") is None
+    Storage(tmp_path / "run.sqlite", ["power"], 60).close()
+    Storage(tmp_path / "run.sqlite", ["power"]).close()  # 배속 없이 다시 열어도 지워지지 않는다
+    assert read_time_scale(tmp_path / "run.sqlite") == 60
 
 
 def test_run_command_over_modbus():

@@ -50,9 +50,10 @@ class Data:
     time_scale: float
 
     @classmethod
-    def open(cls, time_scale: float) -> "Data":
+    def open(cls, time_scale: float, database: str | None = None) -> "Data":
+        """database를 생략하면 config/pdm.yaml의 DB를 연다."""
         cfg = load_yaml("pdm.yaml")
-        return cls(cfg, RegisterMap.load(), ROOT / cfg["database"], time_scale)
+        return cls(cfg, RegisterMap.load(), ROOT / (database or cfg["database"]), time_scale)
 
     @cached_property
     def last(self) -> pd.Series | None:

@@ -1,4 +1,4 @@
-"""대시보드: uv run streamlit run pdm/dashboard.py [-- --time-scale 60]"""
+"""대시보드: uv run streamlit run pdm/dashboard.py [-- --database data/runs/시험.sqlite]"""
 
 import argparse
 import sys
@@ -9,9 +9,10 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # streamlit은 루트를 경로에 넣지 않는다
 
-from common.config import load_yaml  # noqa: E402
+from common.config import ROOT, load_yaml  # noqa: E402
 from common.register_map import RegisterMap  # noqa: E402
 from pdm.commander import send_run_command  # noqa: E402
+from pdm.storage import read_time_scale  # noqa: E402
 from pdm.ui import Data, open_view  # noqa: E402
 from pdm.views import (  # noqa: E402
     assets,
@@ -39,10 +40,15 @@ WINDOWS = {"5분": 300, "30분": 1800, "2시간": 7200, "24시간": 86400}
 
 cfg = load_yaml("pdm.yaml")
 _parser = argparse.ArgumentParser()
+_parser.add_argument("--database", help="볼 DB 파일. 생략하면 config/pdm.yaml의 database")
 _parser.add_argument(
-    "--time-scale", type=float, default=cfg.get("time_scale", 1), help="시간 배속의 초깃값"
+    "--time-scale", type=float, help="시간 배속의 초깃값. 생략하면 DB에 기록된 값, 없으면 설정 파일의 값"
 )
 args, _ = _parser.parse_known_args()
+if args.time_scale is None:
+    args.time_scale = read_time_scale(ROOT / (args.database or cfg["database"])) or cfg.get(
+        "time_scale", 1
+    )
 if cfg.get("allow_fault_test", False):
     VIEWS["faults"] = ("고장 시험", "science")
 
@@ -73,7 +79,7 @@ def request_run(run: bool) -> None:
 @st.fragment(run_every=2)
 def controls() -> None:
     """ON/OFF 버튼. 결과는 명령값이 아니라 수집된 운전 상태로 판단한다."""
-    last = Data.open(1).last
+    last = Data.open(1, args.database).last
     if last is None:
         return
     state, ts = int(last["state"]), last["ts"]
@@ -116,7 +122,7 @@ def live(view: str, time_scale: float, window_s: float) -> None:
 
 
 def show(view: str, time_scale: float, window_s: float) -> None:
-    data = Data.open(time_scale)
+    data = Data.open(time_scale, args.database)
     if data.last is None:
         st.info("저장된 데이터가 없습니다. 시뮬레이터와 수집기를 먼저 실행하세요.")
         return

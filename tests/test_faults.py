@@ -114,7 +114,7 @@ def test_label_log(tmp_path):
         {"fault": "cooler", "start_h": 1, "duration_h": 1},
         {"fault": "oil", "start_h": 100, "duration_h": 1},
     )
-    labels = LabelLog(tmp_path / "labels", inj.scenario, 1000.0)
+    labels = LabelLog(tmp_path / "labels", inj.scenario, 1000.0, seed=7, run_id="r1")
     for t in range(3 * 3600):
         inj.step(t, True, 1.0)
         labels.write(1000.0 + t, inj.pop_events())
@@ -123,6 +123,8 @@ def test_label_log(tmp_path):
     with open(labels.path, encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     assert (rows[0]["event"], rows[0]["fault"]) == ("run_start", "t")
+    assert labels.path.name == "r1_t.csv"
+    assert [r["seed"] for r in rows] == ["7"] + [""] * (len(rows) - 1)
     assert rows[-1]["event"] == "run_end"
     body = rows[1:-1]
     assert {r["fault"] for r in body} == {"cooler"}  # 아직 시작하지 않은 고장은 기록하지 않는다
