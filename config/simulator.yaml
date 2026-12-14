@@ -2,6 +2,7 @@ host: 127.0.0.1     # 다른 PC에서 접속하게 하려면 0.0.0.0
 port: 5020          # 502는 관리자 권한 필요
 device_id: 1
 speed: 1            # 시간 배속. 60이면 하루가 24분
-seed: 42            # 난수 시드. 학습용과 시험용 데이터는 --seed로 서로 다르게 만든다
+seed: 42            # 난수 시드 (수요 변동, 센서 잡음, 고장 진행). 학습용과 시험용은 --seed로 다르게 만든다
+unit: null          # 개체 번호 (config/variation.yaml). null이면 기준 기계
 faults: normal      # 고장 시나리오 이름 (config/faults.yaml). normal이면 고장 없음
 label_dir: data/labels  # 정답 라벨 로그. 채점용이며 예지보전 시스템은 읽지 않는다

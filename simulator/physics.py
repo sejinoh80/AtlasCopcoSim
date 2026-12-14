@@ -61,7 +61,7 @@ class Compressor:
         ref = self.cfg["machine"]["reference_pressure_bar"]
         flows, powers = zip((0.0, 0.0), *p["performance"])
         power = float(np.interp(self.full_load_fad(speed, ref), flows, powers))
-        return power * max(1 + p["pressure_sensitivity"] * (pressure - ref), 0.3)
+        return power * p["scale"] * max(1 + p["pressure_sensitivity"] * (pressure - ref), 0.3)
 
     def step(self, cmd: Command, demand: float, ambient: float, dt: float) -> None:
         m, p = self.cfg["machine"], self.cfg["power"]

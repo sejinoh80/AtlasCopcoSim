@@ -37,6 +37,16 @@ def test_each_run_gets_its_own_database_without_leaking_fault():
         assert "cooler" not in " ".join(commands[name])
 
 
+def test_unit_reaches_only_simulator():
+    commands = build_commands(parse_args(["--unit", "3"]))
+    assert commands["시뮬레이터"][-2:] == ["--unit", "3"]
+    for name in ("수집기", "대시보드"):
+        assert "--unit" not in commands[name]
+    for bad in (["--unit", "-1"], ["--no-sim", "--unit", "1"]):
+        with pytest.raises(SystemExit):
+            parse_args(bad)
+
+
 def test_default_speed_comes_from_simulator_config():
     commands = build_commands(parse_args([]))
     assert commands["대시보드"][-1] == f"{load_yaml('simulator.yaml')['speed']:g}"

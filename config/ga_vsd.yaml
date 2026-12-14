@@ -25,6 +25,7 @@ power:
     - [4.05, 27.6]
     - [6.20, 39.3]
     - [13.49, 83.7]
+  scale: 1.0                     # 전력 배율. 기준 기계는 1이고, 개체 간 차이(variation.yaml)에서 바꾼다
   pressure_sensitivity: 0.065    # 1 bar당 동력 증가율. [성능표]의 102 psig와 138 psig 비교
   unload_power_fraction: 0.55    # 같은 회전수 부하 동력 대비 무부하 동력
   standby_power_kw: 0.05
@@ -76,6 +77,7 @@ controller:
 initial_running_hours: 12000
 
 # noise: 표준편차, resolution: 센서 분해능 (물리 단위)
+# 개체 번호(--unit)를 주면 variation.yaml에 따라 noise가 바뀌고 offset(일정한 치우침)이 더해진다.
 sensors:
   discharge_pressure:  {noise: 0.008, resolution: 0.01}
   element_outlet_temp: {noise: 0.15,  resolution: 0.1}

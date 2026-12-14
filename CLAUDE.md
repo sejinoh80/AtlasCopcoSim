@@ -50,7 +50,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [ ] 정상 운전 온도, 오일 압력, 진동, 정비 주기 (취급설명서 원본이나 실측 자료 필요)
 - [ ] 4단계: 학습 데이터 준비
   - [x] 시드 옵션(`--seed`), 실행별 DB 분리(`data/runs/`)
-  - [ ] 개체 간 차이·고장 진행 속도 랜덤화 (여러 "가짜 GA")
+  - [x] 개체 간 차이·고장 진행 속도 랜덤화 (여러 "가짜 GA"). `--unit`, `config/variation.yaml`, `faults.yaml`의 범위, 실행 조건 JSON(`data/labels/*.json`)
   - [ ] 고속 자동 수집
   - [ ] 데이터 모으기 (랜덤화한 뒤에 한다)
 - [ ] 5단계: 이상탐지
@@ -131,14 +131,14 @@ AtlasCopcoSim/
   .venv/           # uv가 생성, git 제외
   .streamlit/      # 대시보드 색상 테마
   launcher.py      # 시뮬레이터 + 수집기 + 대시보드를 한 번에 실행
-  config/          # ga_vsd, register_map, scenario, faults, fault_panel, simulator, pdm (.yaml)
+  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm (.yaml)
   common/          # 양쪽이 함께 쓰는 설정 로딩과 레지스터 변환 (config.py, register_map.py, fault_panel.py)
-  simulator/       # scenario.py, physics.py, controller.py, faults.py, machine.py, labels.py, modbus_server.py, main.py
+  simulator/       # scenario.py, physics.py, controller.py, faults.py, variation.py, machine.py, labels.py, modbus_server.py, main.py
   pdm/             # collector.py, storage.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
     views/         # 대시보드 화면별 코드
   tests/
   docs/            # README용 그림 (architecture.svg)
-  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨)
+  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON)
 ```
 
 ## 용어

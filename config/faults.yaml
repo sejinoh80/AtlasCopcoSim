@@ -19,15 +19,25 @@ effects:
 #   start_h     시뮬레이션 시작 후 고장이 시작되는 시각 [h]
 #   duration_h  진행률 0 → 100%까지 걸리는 모터 운전 시간 [h] (모터가 멈춰 있으면 진행하지 않음)
 #   exponent    진행 곡선. 1은 일정하게, 클수록 처음엔 느리다가 나중에 빨라진다 (기본 1)
+#   scale       영향 크기 배율. 진행률 100%일 때 위 effects × scale (기본 1)
+#
+# 네 항목은 고정값 대신 [최소, 최대]로 줄 수 있다. 그러면 실행할 때마다 그 안에서 고르게 뽑는다.
+# 같은 고장이라도 기계마다 진행이 달라야 이상탐지·RUL 모델이 한 가지 모양만 외우지 않는다.
+# 뽑는 난수는 --seed로 정해지고, 뽑은 값은 정답 라벨 옆의 JSON(data/labels/*.json)에 남는다.
 #
 # 실제 열화는 몇 주~몇 달이지만 시험하기 쉽게 며칠로 줄였다. ×60이면 하루가 24분이다.
 scenarios:
   normal: []
-  air_filter: [{fault: air_filter, start_h: 24, duration_h: 72}]
-  oil_filter: [{fault: oil_filter, start_h: 24, duration_h: 72}]
-  cooler:     [{fault: cooler,     start_h: 24, duration_h: 72}]
-  bearing:    [{fault: bearing,    start_h: 24, duration_h: 72, exponent: 3}]
-  oil:        [{fault: oil,        start_h: 24, duration_h: 72, exponent: 1.5}]
+  air_filter:
+    - {fault: air_filter, start_h: [12, 48], duration_h: [48, 120], exponent: [1, 1.5], scale: [0.8, 1.2]}
+  oil_filter:
+    - {fault: oil_filter, start_h: [12, 48], duration_h: [48, 120], exponent: [1, 1.5], scale: [0.8, 1.2]}
+  cooler:
+    - {fault: cooler,     start_h: [12, 48], duration_h: [48, 120], exponent: [1, 1.5], scale: [0.8, 1.2]}
+  bearing:
+    - {fault: bearing,    start_h: [12, 48], duration_h: [48, 120], exponent: [2, 4],   scale: [0.8, 1.2]}
+  oil:
+    - {fault: oil,        start_h: [12, 48], duration_h: [48, 120], exponent: [1, 2],   scale: [0.8, 1.2]}
   mixed:
-    - {fault: air_filter, start_h: 24, duration_h: 120}
-    - {fault: bearing,    start_h: 48, duration_h: 96, exponent: 3}
+    - {fault: air_filter, start_h: [12, 36], duration_h: [96, 144], exponent: [1, 1.5], scale: [0.8, 1.2]}
+    - {fault: bearing,    start_h: [36, 60], duration_h: [72, 120], exponent: [2, 4],   scale: [0.8, 1.2]}

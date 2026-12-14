@@ -2,6 +2,9 @@ import copy
 import csv
 import re
 
+import json
+
+import numpy as np
 import pytest
 
 from common.config import ROOT, load_yaml
@@ -20,8 +23,8 @@ from simulator.main import fault_status
 CFG = load_yaml("faults.yaml")
 
 
-def injector(*specs: dict) -> FaultInjector:
-    return FaultInjector(CFG | {"scenarios": {"t": list(specs)}}, "t")
+def injector(*specs: dict, seed: int | None = None) -> FaultInjector:
+    return FaultInjector(CFG | {"scenarios": {"t": list(specs)}}, "t", np.random.default_rng(seed))
 
 
 def steady(fault: str | None, demand: float = 8.0, hours: int = 3, ambient: float = 24) -> Machine:
@@ -50,6 +53,43 @@ def test_bad_scenarios_are_rejected():
         injector(spec, spec)
     with pytest.raises(ValueError):
         injector(spec | {"duration_h": 0})
+    with pytest.raises(ValueError):
+        injector(spec | {"duration_h": [0, 0]})
+    for bad in ({"start_h": [5, 1]}, {"start_h": [1, 2, 3]}, {"scale": -1}, {"speed": 2}):
+        with pytest.raises(ValueError):
+            injector(spec | bad)
+
+
+def test_ranges_are_drawn_per_run():
+    spec = {"fault": "cooler", "start_h": [10, 20], "duration_h": [50, 100], "exponent": [1, 2],
+            "scale": [0.8, 1.2]}
+    plans = [injector(spec, seed=s).plan["cooler"] for s in range(30)]
+    for p in plans:
+        assert 10 <= p.start_h <= 20 and 50 <= p.duration_h <= 100
+        assert 1 <= p.exponent <= 2 and 0.8 <= p.scale <= 1.2
+    assert len({p.duration_h for p in plans}) == 30  # 실행마다 다르다
+    assert injector(spec, seed=3).plan == injector(spec, seed=3).plan  # 시드가 같으면 같다
+    fixed = injector({"fault": "cooler", "start_h": 1, "duration_h": 2}, seed=3).plan_dict()
+    assert fixed == {"cooler": {"start_h": 1, "duration_h": 2, "exponent": 1, "scale": 1}}
+
+
+def test_making_one_item_a_range_keeps_other_draws():
+    a = {"fault": "cooler", "start_h": [10, 20], "duration_h": 50}
+    b = {"fault": "bearing", "start_h": [10, 20], "duration_h": [50, 100]}
+    before = injector(a, b, seed=4).plan["bearing"]
+    after = injector(a | {"exponent": [1, 3]}, b, seed=4).plan["bearing"]
+    assert before == after
+
+
+def test_scale_sets_final_effect_and_losses_are_capped():
+    wear = injector({"fault": "bearing", "start_h": 0, "duration_h": 0.001, "scale": 0.5})
+    for t in range(10):
+        w = wear.step(t, True, 1.0)
+    assert w.vibration_mm_s == pytest.approx(0.5 * CFG["effects"]["bearing"]["vibration_mm_s"])
+    cooler = injector({"fault": "cooler", "start_h": 0, "duration_h": 0.001, "scale": 2})
+    for t in range(10):
+        w = cooler.step(t, True, 1.0)
+    assert w.cooler_loss == 0.95
 
 
 def test_progress_starts_on_time_and_only_while_running():
@@ -114,7 +154,10 @@ def test_label_log(tmp_path):
         {"fault": "cooler", "start_h": 1, "duration_h": 1},
         {"fault": "oil", "start_h": 100, "duration_h": 1},
     )
-    labels = LabelLog(tmp_path / "labels", inj.scenario, 1000.0, seed=7, run_id="r1")
+    labels = LabelLog(
+        tmp_path / "labels", inj.scenario, 1000.0, seed=7, run_id="r1",
+        conditions={"unit": 3, "faults": inj.plan_dict()},
+    )
     for t in range(3 * 3600):
         inj.step(t, True, 1.0)
         labels.write(1000.0 + t, inj.pop_events())
@@ -133,6 +176,10 @@ def test_label_log(tmp_path):
     severity = [float(r["severity"]) for r in body]
     assert severity == sorted(severity) and severity[-1] == 1.0
     assert 95 <= len(body) <= 102
+
+    conditions = json.loads(labels.conditions_path.read_text("utf-8"))
+    assert labels.conditions_path.name == "r1_t.json"
+    assert conditions == {"run_id": "r1", "scenario": "t", "seed": 7, "unit": 3, "faults": inj.plan_dict()}
 
 
 def test_switching_faults_while_running():
@@ -182,4 +229,5 @@ def test_pdm_does_not_touch_labels():
         if path.name not in allowed:
             assert not re.search(r"fault_test|fault_panel", path.read_text("utf-8")), path
     for path in [*(ROOT / "pdm").rglob("*.py"), ROOT / "config" / "pdm.yaml"]:
-        assert not re.search(r"data/labels|label_dir|faults\.yaml", path.read_text("utf-8")), path
+        text = path.read_text("utf-8")
+        assert not re.search(r"data/labels|label_dir|faults\.yaml|variation", text), path

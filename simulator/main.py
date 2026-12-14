@@ -1,4 +1,4 @@
-"""시뮬레이터 실행: uv run python -m simulator.main [--speed 60] [--faults cooler] [--seed 1]"""
+"""시뮬레이터 실행: uv run python -m simulator.main [--speed 60] [--faults cooler] [--seed 1] [--unit 3]"""
 
 import argparse
 import asyncio
@@ -6,14 +6,17 @@ import logging
 import time
 from functools import partial
 
+import numpy as np
+
 from common.config import ROOT, load_yaml
 from common.fault_panel import ALARM_RESET, FaultPanel
 from common.register_map import RegisterMap
 from simulator.controller import State
 from simulator.faults import FaultInjector
 from simulator.labels import LabelLog
-from simulator.machine import DT, Machine
+from simulator.machine import DT, Machine, run_streams
 from simulator.modbus_server import RegisterDevice, RegisterServer
+from simulator.variation import make_unit
 
 log = logging.getLogger("simulator")
 
@@ -22,8 +25,10 @@ LOG_EVERY_S = 10.0
 
 
 async def run(cfg: dict) -> None:
-    faults = FaultInjector(load_yaml("faults.yaml"), cfg["faults"])
-    machine = Machine(load_yaml("ga_vsd.yaml"), load_yaml("scenario.yaml"), cfg["seed"], faults)
+    machine_cfg, unit = make_unit(load_yaml("ga_vsd.yaml"), load_yaml("variation.yaml"), cfg["unit"])
+    fault_rng = np.random.default_rng(run_streams(cfg["seed"])[2])
+    faults = FaultInjector(load_yaml("faults.yaml"), cfg["faults"], fault_rng)
+    machine = Machine(machine_cfg, load_yaml("scenario.yaml"), cfg["seed"], faults)
     panel = FaultPanel.load()
 
     def on_run_command(value: int) -> None:
@@ -65,9 +70,13 @@ async def run(cfg: dict) -> None:
         ) from exc
     log.info("Modbus TCP %s:%s, 배속 x%g", cfg["host"], cfg["port"], cfg["speed"])
     labels = LabelLog(
-        ROOT / cfg["label_dir"], faults.scenario, time.time(), cfg["seed"], cfg.get("run_id")
+        ROOT / cfg["label_dir"], faults.scenario, time.time(), cfg["seed"], cfg.get("run_id"),
+        unit | {"faults": faults.plan_dict()},
     )
-    log.info("고장 시나리오 %s, 시드 %s, 정답 라벨 %s", faults.scenario, cfg["seed"], labels.path)
+    log.info(
+        "고장 시나리오 %s, 시드 %s, 개체 %s, 정답 라벨 %s", faults.scenario, cfg["seed"],
+        "기준 기계" if cfg["unit"] is None else cfg["unit"], labels.path,
+    )
 
     last = time.monotonic()
     next_log = last
@@ -130,7 +139,8 @@ def main() -> None:
     parser.add_argument(
         "--faults", choices=load_yaml("faults.yaml")["scenarios"], help="고장 시나리오 (config/faults.yaml)"
     )
-    parser.add_argument("--seed", type=int, help="난수 시드. 수요 변동과 센서 잡음이 달라진다")
+    parser.add_argument("--seed", type=int, help="난수 시드. 수요 변동, 센서 잡음, 고장 진행이 달라진다")
+    parser.add_argument("--unit", type=int, help="개체 번호. 번호마다 조금씩 다른 기계 (config/variation.yaml)")
     parser.add_argument("--run-id", help="라벨 파일 이름의 앞부분. 생략하면 시작 시각")
     args = parser.parse_args()
     cfg |= {k: v for k, v in vars(args).items() if v is not None}
@@ -138,6 +148,8 @@ def main() -> None:
         parser.error("--speed는 0보다 커야 합니다")
     if cfg["seed"] is not None and cfg["seed"] < 0:
         parser.error("--seed는 0 이상이어야 합니다")
+    if cfg["unit"] is not None and cfg["unit"] < 0:
+        parser.error("--unit은 0 이상이어야 합니다")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     try:

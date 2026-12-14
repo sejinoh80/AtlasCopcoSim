@@ -1,10 +1,10 @@
-"""한 번에 실행: uv run python -m launcher [--speed 60] [--faults cooler] [--seed 1] [--no-sim]
+"""한 번에 실행: uv run python -m launcher [--speed 60] [--faults cooler] [--seed 1] [--unit 3] [--no-sim]
 
 시뮬레이터, 수집기, 대시보드를 각각 별도 프로세스로 띄우고 로그를 한 터미널에 모은다.
 프로세스끼리는 여전히 Modbus TCP로만 통신한다.
 
 시뮬레이터를 띄울 때는 실행마다 측정 DB를 새로 만든다. 실행 번호(시작 시각)가 같은 라벨 파일과 짝이다.
-DB 쪽에는 정답이 새지 않도록 고장 시나리오 이름을 넘기지 않는다.
+DB 쪽에는 정답이 새지 않도록 고장 시나리오 이름과 개체 번호를 넘기지 않는다.
 """
 
 import argparse
@@ -43,6 +43,8 @@ def build_commands(args: argparse.Namespace) -> dict[str, list[str]]:
             simulator += ["--faults", args.faults]
         if args.seed is not None:
             simulator += ["--seed", str(args.seed)]
+        if args.unit is not None:
+            simulator += ["--unit", str(args.unit)]
         collector += ["--database", database, "--time-scale", f"{speed:g}"]
         dashboard += ["--", "--database", database, "--time-scale", f"{speed:g}"]
         commands["시뮬레이터"] = simulator
@@ -116,17 +118,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--faults", choices=load_yaml("faults.yaml")["scenarios"], help="고장 시나리오 (config/faults.yaml)"
     )
-    parser.add_argument("--seed", type=int, help="난수 시드. 수요 변동과 센서 잡음이 달라진다")
+    parser.add_argument("--seed", type=int, help="난수 시드. 수요 변동, 센서 잡음, 고장 진행이 달라진다")
+    parser.add_argument("--unit", type=int, help="개체 번호. 번호마다 조금씩 다른 기계 (config/variation.yaml)")
     parser.add_argument(
         "--no-sim", action="store_true", help="시뮬레이터 없이 수집기와 대시보드만 (실물 GA 연결용)"
     )
     args = parser.parse_args(argv)
-    if args.no_sim and (args.speed is not None or args.faults or args.seed is not None):
-        parser.error("--speed, --faults, --seed는 시뮬레이터용이라 --no-sim과 함께 쓸 수 없습니다")
+    if args.no_sim and (
+        args.speed is not None or args.faults or args.seed is not None or args.unit is not None
+    ):
+        parser.error("--speed, --faults, --seed, --unit은 시뮬레이터용이라 --no-sim과 함께 쓸 수 없습니다")
     if args.speed is not None and args.speed <= 0:
         parser.error("--speed는 0보다 커야 합니다")
     if args.seed is not None and args.seed < 0:
         parser.error("--seed는 0 이상이어야 합니다")
+    if args.unit is not None and args.unit < 0:
+        parser.error("--unit은 0 이상이어야 합니다")
     return args
 
 
