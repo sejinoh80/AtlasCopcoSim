@@ -61,7 +61,11 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
   - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (개체별 시운전 정상 데이터는 쓰지 않음)
   - [x] 대시보드에 탐지 결과·알람 표시 (탐지기 `pdm/detector.py`가 같은 DB의 `anomaly_*` 표에 쓰고 대시보드는 읽기만 한다. 진단 화면, 홈 알림, 고장 시험 화면)
-- [ ] 6단계: RUL 모델과 평가
+- [ ] 6단계: RUL 모델과 평가. 자체 모델(이상탐지 잔차의 추세를 고장 기준선까지 외삽)로 한다. 이유와 계획은 `docs/rul.md`
+  - [x] 채점 프로그램 (시점별 오차, 늦은 예측, 예측 지평, 정상 구간 추정). `scoring/score_rul.py`, 예측 형식 `scoring/predictions.py`, 기준선 `mean`·`none`
+  - [ ] 자체 모델 1차 (`pdm/rul/`, `config/rul.yaml`)
+  - [ ] 진행 곡선을 바꾼 데이터로 강건성 시험 (시뮬레이터 진행 공식과 같은 곡선이라 생기는 착시 확인)
+  - [ ] 탐지기·대시보드 연결
 - [ ] 7단계: 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험)
   - [ ] 토출량(FAD)이 유량계 실측인지 회전수로 계산한 값인지 확인. 계산값이면 에어 필터 막힘을 정상 거동 모델로 잡을 수 없다
   - [ ] 진동 신호 유무 확인. 없으면 베어링 열화용 4-20 mA 센서 추가 검토
@@ -147,11 +151,12 @@ AtlasCopcoSim/
     views/         # 대시보드 화면별 코드
     anomaly/       # 이상탐지 모델 (features.py 구간 평균, model.py 정상 거동 모델)
   datagen/         # 학습 데이터 일괄 생성 (generate.py, batch.py). Modbus 원칙의 예외
-  scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py), 이상탐지 학습·적용 (train_anomaly.py, detect.py). 정답을 읽는 유일한 곳. 탐지 모델은 alarms.py만 쓴다
+  scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py), 이상탐지 학습·적용 (train_anomaly.py, detect.py),
+                   # RUL 채점 (predictions.py, score_rul.py, baseline_rul.py). 정답을 읽는 유일한 곳. 모델은 alarms.py·predictions.py만 쓴다
   models/          # 기본 이상탐지 모델 (nbm_v2.json, git에 포함. config/pdm.yaml의 anomaly_model)
   tests/
-  docs/            # 상세 문서(dashboard, architecture, faults, anomaly .md)와 그림(architecture.svg, screenshots/). README에는 소개·설치·실행만 둔다
-  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), models/(학습한 이상탐지 모델), detections/(모델 알람), scores/(채점 결과)
+  docs/            # 상세 문서(dashboard, architecture, faults, anomaly, rul .md)와 그림(architecture.svg, screenshots/). README에는 소개·설치·실행만 둔다
+  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), models/(학습한 이상탐지 모델), detections/(모델 알람), predictions/(RUL 예측), scores/(채점 결과)
 ```
 
 ## 용어
