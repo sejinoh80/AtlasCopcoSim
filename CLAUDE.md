@@ -59,7 +59,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [ ] 데이터 모으기 (랜덤화한 뒤에 한다)
 - [ ] 5단계: 이상탐지
   - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
-  - [ ] 이상탐지 모델. 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (개체별 시운전 정상 데이터는 쓰지 않음)
+  - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (개체별 시운전 정상 데이터는 쓰지 않음)
   - [ ] 대시보드에 탐지 결과·알람 표시
 - [ ] 6단계: RUL 모델과 평가
 - [ ] 7단계: 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험)
@@ -139,16 +139,17 @@ AtlasCopcoSim/
   .venv/           # uv가 생성, git 제외
   .streamlit/      # 대시보드 색상 테마
   launcher.py      # 시뮬레이터 + 수집기 + 대시보드를 한 번에 실행
-  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch (.yaml)
+  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch, anomaly (.yaml)
   common/          # 양쪽이 함께 쓰는 설정 로딩과 레지스터 변환 (config.py, register_map.py, fault_panel.py)
   simulator/       # scenario.py, physics.py, controller.py, faults.py, variation.py, machine.py, labels.py, modbus_server.py, main.py
   pdm/             # collector.py, storage.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
     views/         # 대시보드 화면별 코드
+    anomaly/       # 이상탐지 모델 (features.py 구간 평균, model.py 정상 거동 모델)
   datagen/         # 학습 데이터 일괄 생성 (generate.py, batch.py). Modbus 원칙의 예외
-  scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py). 정답을 읽는 유일한 곳. 탐지 모델은 alarms.py만 쓴다
+  scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py), 이상탐지 학습·적용 (train_anomaly.py, detect.py). 정답을 읽는 유일한 곳. 탐지 모델은 alarms.py만 쓴다
   tests/
   docs/            # README용 그림 (architecture.svg)
-  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), detections/(모델 알람), scores/(채점 결과)
+  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), models/(학습한 이상탐지 모델), detections/(모델 알람), scores/(채점 결과)
 ```
 
 ## 용어
