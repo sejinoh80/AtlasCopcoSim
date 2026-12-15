@@ -170,15 +170,20 @@ class NormalBehaviorModel:
         return sorted(alarms, key=lambda a: a.start)
 
     # ---- 저장 ----
+    def to_dict(self) -> dict:
+        return {"version": MODEL_VERSION, "cfg": self.cfg, "info": self.info,
+                "targets": [asdict(t) for t in self.targets]}
+
+    @classmethod
+    def from_dict(cls, data: dict, source: str = "모델") -> "NormalBehaviorModel":
+        if data.get("version") != MODEL_VERSION:
+            raise ValueError(f"{source}: 모델 형식 버전이 다름 ({data.get('version')} != {MODEL_VERSION}). 다시 학습하세요")
+        return cls(data["cfg"], [Target(**t) for t in data["targets"]], data["info"])
+
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"version": MODEL_VERSION, "cfg": self.cfg, "info": self.info,
-                "targets": [asdict(t) for t in self.targets]}
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        path.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
 
     @classmethod
     def load(cls, path: Path) -> "NormalBehaviorModel":
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        if data.get("version") != MODEL_VERSION:
-            raise ValueError(f"{path}: 모델 형식 버전이 다름 ({data.get('version')} != {MODEL_VERSION}). 다시 학습하세요")
-        return cls(data["cfg"], [Target(**t) for t in data["targets"]], data["info"])
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")), str(path))

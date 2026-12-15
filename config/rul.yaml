@@ -1,0 +1,34 @@
+# RUL(잔여 수명) 모델 설정. 이상탐지 모델(정상 거동 모델)의 잔차로 건강 지표를 만들고,
+# 그 추세를 고장 기준선까지 외삽한다. 자세한 내용은 docs/rul.md.
+#
+# 시간은 모두 컴프레서 기준이다. 추세는 모터 운전 시간으로 맞추고, RUL은 최근 가동률로 달력 시간으로 바꿔 낸다.
+
+baseline_h: 12           # 기록 처음 이만큼(달력 시간)의 건강 지표 중앙값을 그 기계의 0점으로 본다 (실물에서는 정비 직후)
+activate: 0.7            # 이상탐지 점수(기준값 대비)가 이 이상이면 그 대상의 RUL 추정을 시작한다 (대시보드의 '관찰')
+release: 0.5             # 점수가 activate × release 아래로 내려오면 추정을 거둔다
+running_states: [1, 2, 3]   # 모터가 도는 운전 상태 코드 (기동, 부하, 무부하). 열화는 이때만 진행한다
+utilization_h: 24        # 운전 시간 → 달력 시간 환산에 쓰는 최근 가동률 구간
+max_rul_h: 8760          # 이보다 긴 RUL은 이 값으로 자른다 (사실상 "충분히 김")
+
+# 추세: 건강 지표 ≈ b × (운전 시간 - t0)^p (t0 전에는 0). t0과 p는 후보 중 오차가 가장 작은 것을 고른다.
+trend:
+  powers: [1, 1.5, 2, 3, 4]
+  t0_grid: 60            # t0 후보 개수 (기록 처음 ~ 지금을 고르게)
+  min_points: 6          # t0 뒤에 구간이 이만큼 있어야 맞춘다
+
+# 예측 구간 (기본 80%): 기준선을 ±threshold_spread만큼, 기울기를 ±z × 표준오차만큼 움직였을 때의 RUL
+interval: {z: 1.28, threshold_spread: 0.25}
+
+# 대상별 건강 지표. anomaly: 이상탐지 모델의 판정 대상 이름 (잔차와 방향을 그대로 쓴다)
+#   hi: absolute  방향 × (실측 - 예상)
+#       relative  방향 × (실측 - 예상) / 예상            (운전점에 비례하는 영향)
+#       speed     방향 × (실측 - 예상) / (회전수/ref_speed_rpm)^speed_exponent  (회전수가 높을수록 커지는 영향)
+#   activate_with: 추정을 켜는 이상탐지 점수 (생략하면 anomaly와 같은 대상). 여럿이면 가장 큰 값
+#   threshold: 고장 기준선 (건강 지표 단위). 생략하면 학습 데이터에서 정한다 (scoring.train_rul, 시뮬레이터 임시값).
+#              실물에서는 제조사 정비 기준으로 적는다
+targets:
+  fad:          {anomaly: fad,          fault: air_filter, hi: relative}   # 토출량 감소율
+  oil_pressure: {anomaly: oil_pressure, fault: oil_filter, hi: absolute}   # 오일 압력 강하 [bar]
+  vibration:    {anomaly: vibration,    fault: bearing,    hi: speed, ref_speed_rpm: 6450, speed_exponent: 1.5}  # 최대 회전수 환산 진동 증가 [mm/s]
+  temp_gap:     {anomaly: temp_gap,     fault: oil,        hi: relative}   # 출구-오일 온도 차 증가율
+  cooler:       {anomaly: oil_temp,     fault: cooler,     hi: absolute, activate_with: [element_temp, oil_temp]}  # 오일 온도 상승 [°C]

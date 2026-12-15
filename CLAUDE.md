@@ -63,7 +63,8 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 대시보드에 탐지 결과·알람 표시 (탐지기 `pdm/detector.py`가 같은 DB의 `anomaly_*` 표에 쓰고 대시보드는 읽기만 한다. 진단 화면, 홈 알림, 고장 시험 화면)
 - [ ] 6단계: RUL 모델과 평가. 자체 모델(이상탐지 잔차의 추세를 고장 기준선까지 외삽)로 한다. 이유와 계획은 `docs/rul.md`
   - [x] 채점 프로그램 (시점별 오차, 늦은 예측, 예측 지평, 정상 구간 추정). `scoring/score_rul.py`, 예측 형식 `scoring/predictions.py`, 기준선 `mean`·`none`
-  - [ ] 자체 모델 1차 (`pdm/rul/`, `config/rul.yaml`)
+  - [x] 자체 모델 1차 (`pdm/rul/`, `config/rul.yaml`, `data/models/rul_v1.json`). 건강 지표는 기계별 0점 보정(기록 처음 12시간)을 한다. 기준선은 설정값이 없으면 학습용 개체에서 정한다(시뮬레이터 임시값)
+  - [ ] 고장 시점 정의 검토: 지금 정답은 영향 크기(0.8~1.2배)와 무관하게 진행률 100%라, 신호만 보는 모델에 ±20% 기준선 오차가 남는다 (`docs/rul.md`의 결과)
   - [ ] 진행 곡선을 바꾼 데이터로 강건성 시험 (시뮬레이터 진행 공식과 같은 곡선이라 생기는 착시 확인)
   - [ ] 탐지기·대시보드 연결
 - [ ] 7단계: 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험)
@@ -144,19 +145,20 @@ AtlasCopcoSim/
   .venv/           # uv가 생성, git 제외
   .streamlit/      # 대시보드 색상 테마
   launcher.py      # 시뮬레이터 + 수집기 + 탐지기 + 대시보드를 한 번에 실행
-  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch, anomaly (.yaml)
+  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch, anomaly, rul (.yaml)
   common/          # 양쪽이 함께 쓰는 설정 로딩과 레지스터 변환 (config.py, register_map.py, fault_panel.py)
   simulator/       # scenario.py, physics.py, controller.py, faults.py, variation.py, machine.py, labels.py, modbus_server.py, main.py
   pdm/             # collector.py, storage.py, detector.py, diagnosis.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
     views/         # 대시보드 화면별 코드
     anomaly/       # 이상탐지 모델 (features.py 구간 평균, model.py 정상 거동 모델)
+    rul/           # RUL 모델 (model.py 건강 지표, 추세 맞춤, 외삽)
   datagen/         # 학습 데이터 일괄 생성 (generate.py, batch.py). Modbus 원칙의 예외
   scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py), 이상탐지 학습·적용 (train_anomaly.py, detect.py),
-                   # RUL 채점 (predictions.py, score_rul.py, baseline_rul.py). 정답을 읽는 유일한 곳. 모델은 alarms.py·predictions.py만 쓴다
+                   # RUL 채점·학습·적용 (predictions.py, score_rul.py, baseline_rul.py, train_rul.py, predict_rul.py). 정답을 읽는 유일한 곳. 모델은 alarms.py·predictions.py만 쓴다
   models/          # 기본 이상탐지 모델 (nbm_v2.json, git에 포함. config/pdm.yaml의 anomaly_model)
   tests/
   docs/            # 상세 문서(dashboard, architecture, faults, anomaly, rul .md)와 그림(architecture.svg, screenshots/). README에는 소개·설치·실행만 둔다
-  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), models/(학습한 이상탐지 모델), detections/(모델 알람), predictions/(RUL 예측), scores/(채점 결과)
+  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), models/(학습한 이상탐지·RUL 모델), detections/(모델 알람), predictions/(RUL 예측), scores/(채점 결과)
 ```
 
 ## 용어
