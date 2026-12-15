@@ -13,6 +13,9 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - 범용 오픈소스(TESPy, DWSIM, PDSim, Modelica)는 이 목적에 맞지 않아 쓰지 않는다.
 - 대상 기종: GA VSD 오일 주입식 스크류 (아트라스콥코 주력 제품군). 시뮬레이터는 공개 자료가 가장 많은 **GA 75 VSD+**(공랭식, 7 bar)를 기준으로 한다.
 - 시뮬레이터와 예지보전 시스템은 **Modbus TCP 하나로만** 연결한다. 그 외 공유 메모리·파일·직접 import 금지.
+  - 유일한 예외: 학습 데이터 일괄 생성기(`datagen/`). 속도를 위해 Modbus 없이 시뮬레이터를 돌려 수집기와 같은 형식의 DB를 직접 쓴다.
+    저장값은 수집기와 같은 변환 함수(`pdm.collector.to_record`)로 만들고, Modbus 경로와 값이 같은지 `tests/test_datagen.py`로 확인한다.
+    수집기에 변환을 더할 때는 반드시 `to_record`에 넣는다. `simulator/`와 `pdm/`은 서로 import하지 않으며, 실시간 실행과 실물 연결은 Modbus만 쓴다.
 - 정확한 열역학 해석이 아니라 "정상 운전의 모양"(신호 간 상관관계, 시간 응답, 잡음, 열화 추세)이 그럴듯하면 된다.
 - 아트라스콥코 공식 PC 시뮬레이터는 공개되어 있지 않다.
 
@@ -51,7 +54,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - [ ] 4단계: 학습 데이터 준비
   - [x] 시드 옵션(`--seed`), 실행별 DB 분리(`data/runs/`)
   - [x] 개체 간 차이·고장 진행 속도 랜덤화 (여러 "가짜 GA"). `--unit`, `config/variation.yaml`, `faults.yaml`의 범위, 실행 조건 JSON(`data/labels/*.json`)
-  - [ ] 고속 자동 수집
+  - [x] 고속 자동 수집 (`datagen/`, `config/batch.yaml`, `data/batches/`). Modbus 원칙의 예외, 위 "결정된 사항" 참고
   - [ ] 데이터 모으기 (랜덤화한 뒤에 한다)
 - [ ] 5단계: 이상탐지
   - [ ] 채점 프로그램 (조기 탐지 시간, 오탐률)
@@ -131,14 +134,15 @@ AtlasCopcoSim/
   .venv/           # uv가 생성, git 제외
   .streamlit/      # 대시보드 색상 테마
   launcher.py      # 시뮬레이터 + 수집기 + 대시보드를 한 번에 실행
-  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm (.yaml)
+  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch (.yaml)
   common/          # 양쪽이 함께 쓰는 설정 로딩과 레지스터 변환 (config.py, register_map.py, fault_panel.py)
   simulator/       # scenario.py, physics.py, controller.py, faults.py, variation.py, machine.py, labels.py, modbus_server.py, main.py
   pdm/             # collector.py, storage.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
     views/         # 대시보드 화면별 코드
+  datagen/         # 학습 데이터 일괄 생성 (generate.py, batch.py). Modbus 원칙의 예외
   tests/
   docs/            # README용 그림 (architecture.svg)
-  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON)
+  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터)
 ```
 
 ## 용어

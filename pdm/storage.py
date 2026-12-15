@@ -38,6 +38,13 @@ class Storage:
         with self._db:
             self._db.execute(self._insert, [ts, *(values[s] for s in self._signals)])
 
+    def write_many(self, rows: list[tuple[float, dict[str, float]]]) -> None:
+        """여러 행을 한 번에 커밋한다. 학습 데이터를 빠르게 만들 때 쓴다."""
+        with self._db:
+            self._db.executemany(
+                self._insert, ([ts, *(values[s] for s in self._signals)] for ts, values in rows)
+            )
+
     def close(self) -> None:
         self._db.close()
 

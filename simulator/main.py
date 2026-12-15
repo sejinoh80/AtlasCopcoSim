@@ -6,17 +6,14 @@ import logging
 import time
 from functools import partial
 
-import numpy as np
-
 from common.config import ROOT, load_yaml
 from common.fault_panel import ALARM_RESET, FaultPanel
 from common.register_map import RegisterMap
 from simulator.controller import State
 from simulator.faults import FaultInjector
 from simulator.labels import LabelLog
-from simulator.machine import DT, Machine, run_streams
+from simulator.machine import DT, create_machine
 from simulator.modbus_server import RegisterDevice, RegisterServer
-from simulator.variation import make_unit
 
 log = logging.getLogger("simulator")
 
@@ -25,10 +22,8 @@ LOG_EVERY_S = 10.0
 
 
 async def run(cfg: dict) -> None:
-    machine_cfg, unit = make_unit(load_yaml("ga_vsd.yaml"), load_yaml("variation.yaml"), cfg["unit"])
-    fault_rng = np.random.default_rng(run_streams(cfg["seed"])[2])
-    faults = FaultInjector(load_yaml("faults.yaml"), cfg["faults"], fault_rng)
-    machine = Machine(machine_cfg, load_yaml("scenario.yaml"), cfg["seed"], faults)
+    machine, conditions = create_machine(cfg["faults"], cfg["seed"], cfg["unit"])
+    faults = machine.faults
     panel = FaultPanel.load()
 
     def on_run_command(value: int) -> None:
@@ -71,7 +66,7 @@ async def run(cfg: dict) -> None:
     log.info("Modbus TCP %s:%s, 배속 x%g", cfg["host"], cfg["port"], cfg["speed"])
     labels = LabelLog(
         ROOT / cfg["label_dir"], faults.scenario, time.time(), cfg["seed"], cfg.get("run_id"),
-        unit | {"faults": faults.plan_dict()},
+        conditions,
     )
     log.info(
         "고장 시나리오 %s, 시드 %s, 개체 %s, 정답 라벨 %s", faults.scenario, cfg["seed"],

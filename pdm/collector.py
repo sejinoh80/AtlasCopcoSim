@@ -17,6 +17,15 @@ from pdm.storage import Storage
 log = logging.getLogger("collector")
 
 
+def to_record(regmap: RegisterMap, words: dict[int, int]) -> dict[str, float]:
+    """읽은 레지스터 워드 -> 저장할 측정값 한 행.
+
+    학습 데이터 생성기(datagen)도 이 함수로 저장값을 만든다. 실물 연결 때 센서 고장값 처리 같은
+    변환이 늘어나면 여기에 넣어야 두 경로의 데이터가 같게 유지된다 (tests/test_datagen.py가 확인).
+    """
+    return regmap.decode(words)
+
+
 class Collector:
     def __init__(self, regmap: RegisterMap, host: str, port: int, device_id: int, timeout_s: float):
         self._regmap = regmap
@@ -36,7 +45,7 @@ class Collector:
                 if rsp.isError():
                     raise ConnectionError(f"오류 응답: {rsp}")
                 words.update(enumerate(rsp.registers, start))
-            return self._regmap.decode(words)
+            return to_record(self._regmap, words)
         except (ModbusException, OSError) as exc:
             self._client.close()  # 다음 폴링에서 새로 연결
             if isinstance(exc, ConnectionError):

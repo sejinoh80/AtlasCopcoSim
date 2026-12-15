@@ -1,0 +1,25 @@
+# 학습 데이터 일괄 생성 설정 (uv run python -m datagen.batch). 결과: data/batches/<name>/
+# 데이터를 모으기 시작한 뒤에는 바꾸지 않는다. 바꾸려면 name도 바꿔 새 폴더에 만든다
+# (같은 폴더에서 설정이 다르면 이어서 하기를 거부한다. workers는 예외).
+
+name: v1
+seed: 2026                # 실행별 시드의 기준값. 실행별 시드는 (seed, 개체, 시나리오, 반복)으로 정해진다
+start_date: "2026-01-05"  # 시뮬레이션 첫날. 저장 시각 = 이 날짜 0시(이 PC 시간대) + scenario.yaml의 start_hour
+sample_s: 1               # 저장 간격 [s]. 실물 수집기와 같은 1초
+workers: null             # 동시에 돌릴 실행 수. null이면 CPU 코어 수
+
+# 개체 번호 범위 [처음, 끝] (끝 포함, config/variation.yaml). 학습과 시험에 서로 다른 개체를 써서
+# 처음 보는 기계에서도 탐지되는지 평가한다.
+units:
+  train: [0, 7]
+  test: [8, 9]
+
+scenarios: [normal, air_filter, oil_filter, cooler, bearing, oil, mixed]  # config/faults.yaml
+repeats: 1                # 같은 개체·시나리오를 시드만 바꿔 몇 번 돌릴지
+
+# 실행을 끝내는 시점 [h]. 아래 중 먼저 오는 쪽
+end:
+  after_faults_h: 24      # 모든 고장이 100%에 도달한 뒤 더 돌리는 시간
+  after_trip_h: 1         # 온도 알람으로 정지한 뒤 (리셋할 사람이 없어 계속 멈춰 있다)
+  normal_h: 168           # 고장이 없는 시나리오(normal)의 길이
+  max_h: 336              # 어떤 경우에도 여기서 끝낸다

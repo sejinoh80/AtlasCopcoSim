@@ -2,10 +2,12 @@
 
 import numpy as np
 
+from common.config import load_yaml
 from simulator.controller import Controller
 from simulator.faults import FaultInjector
 from simulator.physics import Compressor
 from simulator.scenario import Scenario
+from simulator.variation import make_unit
 
 DT = 1.0  # 물리 모델 스텝 [s]
 
@@ -13,6 +15,14 @@ DT = 1.0  # 물리 모델 스텝 [s]
 def run_streams(seed: int | None) -> list[np.random.SeedSequence]:
     """실행 시드에서 나눈 난수열: [수요 변동, 센서 잡음, 고장 진행]. 서로 영향을 주지 않는다."""
     return np.random.SeedSequence(seed).spawn(3)
+
+
+CONFIG_FILES = ("ga_vsd", "variation", "scenario", "faults")
+
+
+def load_configs() -> dict[str, dict]:
+    """기계 한 대를 만드는 데 필요한 설정 파일들. {이름: 내용}"""
+    return {name: load_yaml(f"{name}.yaml") for name in CONFIG_FILES}
 
 
 class Machine:
@@ -62,3 +72,18 @@ class Machine:
                 noisy = values[name] + spec.get("offset", 0.0) + self._rng.normal(0, spec["noise"])
                 values[name] = round(noisy / spec["resolution"]) * spec["resolution"]
         return values
+
+
+def create_machine(
+    fault_scenario: str, seed: int | None, unit: int | None, configs: dict[str, dict] | None = None,
+) -> tuple[Machine, dict]:
+    """설정 파일대로 가짜 GA 한 대를 만든다. (기계, 정답 기록용 실행 조건)
+
+    실시간 시뮬레이터와 학습 데이터 생성기가 함께 써서, 같은 시드와 개체 번호면 같은 기계가 된다.
+    """
+    c = configs or load_configs()
+    machine_cfg, unit_info = make_unit(c["ga_vsd"], c["variation"], unit)
+    fault_rng = np.random.default_rng(run_streams(seed)[2])
+    faults = FaultInjector(c["faults"], fault_scenario, fault_rng)
+    machine = Machine(machine_cfg, c["scenario"], seed, faults)
+    return machine, unit_info | {"faults": faults.plan_dict()}

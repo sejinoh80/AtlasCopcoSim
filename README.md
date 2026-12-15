@@ -168,6 +168,38 @@ uv run python -m launcher --speed 60 --unit 3 --faults cooler --seed 11
 
 `--seed`는 실행(그날의 수요, 잡음, 고장 진행)을, `--unit`은 기계를 정한다. 같은 기계를 다른 날 돌리려면 `--unit`은 두고 `--seed`만 바꾼다.
 
+### 학습 데이터 일괄 생성 (`datagen`)
+
+이상탐지·RUL 학습용 데이터를 빠르게 만든다. 실시간 실행과 달리 Modbus를 거치지 않고 시뮬레이터를 최대 속도로 돌려,
+수집기와 같은 형식의 DB를 직접 쓴다. 4코어 PC에서 7일 분량 한 번이 약 1분, 기본 설정 70회가 약 20분 걸린다.
+
+```bash
+uv run python -m datagen.batch --dry-run     # 실행 목록과 디스크 사용량(상한)만 확인
+uv run python -m datagen.batch               # config/batch.yaml대로 생성 → data/batches/v1/
+uv run python -m datagen.batch --workers 2   # 동시에 돌릴 실행 수 (생략하면 CPU 코어 수)
+```
+
+`config/batch.yaml`의 개체 범위(학습/시험) × 고장 시나리오 × 반복 횟수만큼 실행한다. 실행별 시드는
+(기준 시드, 개체, 시나리오, 반복)으로 정해지므로 다시 만들어도 같은 데이터가 나온다. 각 실행은 모든 고장이 100%에 도달하고
+24시간 뒤, 온도 알람으로 정지하고 1시간 뒤, 고장 없는 시나리오는 168시간 뒤 중 먼저 오는 때 끝난다.
+
+```
+data/batches/v1/runs/run0001.sqlite       # 측정값 (1초 간격). 파일 이름에 정답을 넣지 않는다
+data/batches/v1/labels/run0001_normal.*   # 정답 라벨 CSV와 실행 조건 JSON (위 "고장 주입"과 같은 형식)
+data/batches/v1/manifest.csv              # 실행 목록: 학습/시험 구분, 개체, 시나리오, 시드, 끝난 이유, 길이
+data/batches/v1/sources.json              # 만들 때 쓴 설정 전체
+```
+
+- 측정값은 레지스터 맵으로 인코딩한 뒤 수집기와 같은 함수(`pdm.collector.to_record`)로 되돌린다. Modbus를 거쳐
+  수집기가 저장하는 값과 같으며, `tests/test_datagen.py`가 이를 상시 확인한다.
+- 저장 시각은 `start_date`의 0시 + `scenario.yaml`의 `start_hour` + 시뮬레이션 경과 시간이다(`time_scale`은 1).
+  정답 라벨의 `ts`도 같은 기준이다.
+- 중간에 멈춰도(Ctrl+C) 다시 실행하면 끝난 실행은 건너뛴다. 같은 폴더에서 설정 파일 내용이 바뀌었으면 이어서 하기를
+  거부하므로, 설정을 바꿀 때는 `name`도 바꾼다.
+- 한 번에 약 50~60 MB, 기본 설정 전체는 약 4 GB다.
+- `manifest.csv`와 `labels/`는 채점·학습용 정답이다. 예지보전 시스템의 입력으로 쓰지 않는다.
+- 대시보드로 열 수 있지만, 추세·보고서 화면의 표시 구간은 지금 시각 기준이라 지난 데이터는 홈 화면의 이력에서만 보인다.
+
 ### 대시보드 화면
 
 왼쪽 아이콘 메뉴로 이동한다. 색상 테마는 `.streamlit/config.toml`에서 읽으므로 반드시 프로젝트 폴더에서 실행한다.
@@ -209,12 +241,15 @@ uv run python -m launcher --speed 60 --unit 3 --faults cooler --seed 11
 | `fault_panel.yaml` | 고장 시험용 가상 장치의 주소와 진행 속도 |
 | `simulator.yaml` | 시뮬레이터 주소·포트, 배속, 난수 시드, 개체 번호, 고장 시나리오, 라벨 폴더 |
 | `pdm.yaml` | 수집 대상 주소·포트, 폴링 주기, DB 경로 |
+| `batch.yaml` | 학습 데이터 일괄 생성: 개체 범위(학습/시험), 시나리오, 반복 횟수, 종료 조건 |
 
 ## 구조
 
 - `simulator/`: 시나리오·고장 주입기(`faults.py`) → 제어기 → 물리 모델 → 센서 → Modbus TCP 서버, 정답 라벨 로그(`labels.py`), 개체 간 차이(`variation.py`)
 - `pdm/`: 수집기 → SQLite → 집계(`analytics.py`, `history.py`) → 대시보드(`dashboard.py`, `views/`), 운전 명령 전송(`commander.py`), 고장 시험 명령(`fault_test.py`)
 - `launcher.py`: 위 프로세스들을 한 번에 실행
+- `datagen/`: 학습 데이터 일괄 생성(`batch.py`)과 실행 한 번의 생성기(`generate.py`). Modbus 원칙의 유일한 예외로,
+  시뮬레이터와 `pdm`의 변환·저장 코드를 함께 쓴다. `simulator/`와 `pdm/`은 서로 import하지 않는다.
 - `common/`: 설정 로딩과 레지스터 변환. 양쪽이 같은 맵 파일을 해석하기 위한 코드이며, 실행 중 데이터는 Modbus TCP로만 오간다.
 
 ## 참고
