@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1096" font-size="16" fill="#f2f6f8"
      font-family="'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif">
   <title>AtlasCopcoSim 아키텍처</title>
-  <desc>시뮬레이터가 GA 75 VSD+와 그 컨트롤러 Elektronikon을 흉내 내고, 예지보전 시스템의 수집기와 대시보드가 게이트웨이를 거쳐 Modbus TCP로 연결된다. 실물에서는 SMART2NET+가 게이트웨이를 맡는다. 예지보전 시스템은 공장 안의 PC에 설치된다고 가정하며, 지금은 모두 한 PC에서 실행한다.</desc>
+  <desc>시뮬레이터가 GA 75 VSD+와 그 컨트롤러 Elektronikon을 흉내 내고, 예지보전 시스템의 수집기와 대시보드가 게이트웨이를 거쳐 Modbus TCP로 연결된다. 탐지기는 저장소의 측정값으로 이상을 판정해 결과를 저장소에 쓰고, RUL 모델은 예정이다. 실물에서는 SMART2NET+가 게이트웨이를 맡는다. 예지보전 시스템은 공장 안의 PC에 설치된다고 가정하며, 지금은 모두 한 PC에서 실행한다.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#4db5f5"/></marker>
     <marker id="orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#f6a04d"/></marker>
     <marker id="red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#f2777b"/></marker>
+    <marker id="green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#5bd98a"/></marker>
     <marker id="gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#a9bac5"/></marker>
     <linearGradient id="navy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#737b8d"/><stop offset="1" stop-color="#5b6478"/></linearGradient>
     <linearGradient id="side" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4b5263"/><stop offset="1" stop-color="#5d6577"/></linearGradient>
@@ -203,11 +204,16 @@
   <text x="349" y="773" text-anchor="middle" font-size="15" fill="#a9bac5">SQLite</text>
   <path d="M416 742 H572" stroke="#4db5f5" stroke-width="4" marker-end="url(#blue)"/>
 
+  <!-- 탐지기: 저장소의 측정값을 읽어 판정하고, 결과를 같은 저장소에 쓴다 -->
+  <path d="M332 790 V808" stroke="#4db5f5" stroke-width="2.5" marker-end="url(#blue)"/>
+  <path d="M366 810 V792" stroke="#5bd98a" stroke-width="2.5" marker-end="url(#green)"/>
+  <rect x="274" y="814" width="150" height="50" rx="6" fill="#22323f" stroke="#5d7585"/>
+  <text x="349" y="836" text-anchor="middle" font-size="16" font-weight="700">탐지기</text>
+  <text x="349" y="855" text-anchor="middle" font-size="13" fill="#a9bac5">이상탐지 모델</text>
+
   <!-- 예정 -->
-  <rect x="284" y="812" width="222" height="50" rx="6" fill="none" stroke="#a9bac5" stroke-width="2" stroke-dasharray="7 6"/>
-  <text x="395" y="843" text-anchor="middle" fill="#c9d5dc">이상탐지·RUL 모델 (예정)</text>
-  <path d="M349 789 V806" stroke="#a9bac5" stroke-width="3" stroke-dasharray="5 4"/>
-  <path d="M508 837 H572" stroke="#a9bac5" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#gray)"/>
+  <rect x="436" y="814" width="128" height="50" rx="6" fill="none" stroke="#a9bac5" stroke-width="2" stroke-dasharray="7 6"/>
+  <text x="500" y="844" text-anchor="middle" font-size="15" fill="#c9d5dc">RUL 모델 (예정)</text>
 
   <!-- 대시보드 -->
   <rect x="580" y="696" width="380" height="166" rx="8" fill="#0f1820" stroke="#5d7585" stroke-width="2"/>
@@ -220,6 +226,6 @@
   <path d="M606 794 L628 778 L650 784 L672 760 L694 766 L716 752 L738 764 L754 757" stroke="#4db5f5" stroke-width="3" fill="none"/>
   <rect x="776" y="742" width="168" height="66" rx="4" fill="#1c2c38"/>
   <path d="M794 800 V776 M814 800 V764 M834 800 V770 M854 800 V754 M874 800 V760 M894 800 V768 M914 800 V756 M932 800 V774" stroke="#5bd98a" stroke-width="9"/>
-  <text x="770" y="842" text-anchor="middle" font-size="15" fill="#c9d5dc">상태, 추세, 에너지, 정비, 고장 시험 화면</text>
+  <text x="770" y="842" text-anchor="middle" font-size="14" fill="#c9d5dc">상태, 추세, 진단, 에너지, 정비, 고장 시험 화면</text>
   </g>
 </svg>
