@@ -18,7 +18,7 @@ registers:
   - {name: cooler_active,       address: 13, type: uint16, scale: 1}
   - {name: bearing_active,      address: 14, type: uint16, scale: 1}
   - {name: oil_active,          address: 15, type: uint16, scale: 1}
-  - {name: air_filter_severity, address: 21, type: uint16, scale: 10000}  # 진행률 0~1
+  - {name: air_filter_severity, address: 21, type: uint16, scale: 10000}  # 진행률 0~1 (faults.yaml의 after_full: continue면 최대 2)
   - {name: oil_filter_severity, address: 22, type: uint16, scale: 10000}
   - {name: cooler_severity,     address: 23, type: uint16, scale: 10000}
   - {name: bearing_severity,    address: 24, type: uint16, scale: 10000}

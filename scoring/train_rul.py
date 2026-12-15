@@ -3,10 +3,13 @@
 RUL 모델에서 학습하는 것은 대상별 고장 기준선뿐이다 (추세는 기계마다 추정할 때 맞춘다).
 설정(config/rul.yaml)에 threshold를 적은 대상은 그 값을 그대로 쓰고, 없는 대상만 학습용(train) 개체로 정한다.
 
-기준선 = "고장이 진행률 100%에 닿은 때의 건강 지표(0점 보정 후) ÷ 그 실행의 영향 크기(scale)"를 실행마다 구해 중앙값을 낸 것.
-즉 영향 크기 1배인 고장이 100%일 때의 건강 지표이며, 시뮬레이터의 임시 기준선이다. 100%일 때의 값은 그때까지의
-건강 지표에 추정과 같은 추세(pdm.rul.model.fit_trend)를 맞춰 읽는다 (잡음을 줄이고, 구간 평균이 과거로 늦는 것을 피한다).
-실물에서는 제조사 정비 기준을 설정에 적는다. 영향 크기는 정답(라벨 옆 JSON)에서 읽으므로 여기(scoring)에 둔다.
+기준선 = 고장 시점의 건강 지표(0점 보정 후)를 실행마다 구해 중앙값을 낸 것. 고장 시점은 데이터셋의 정답 정의(scoring.truth)를 따른다.
+- limit: 그 고장의 열화량이 한계에 닿은 때. 쿨러는 온도 경고(또는 알람 정지)가 처음 난 때. 실물에서도 경고 기록으로
+  같은 방법을 쓸 수 있다 (경고는 컨트롤러가 남긴다)
+- severity (v0): 진행률 100%일 때의 값 ÷ 그 실행의 영향 크기(scale). 영향 크기 1배인 고장이 100%일 때의 건강 지표이며,
+  실물에서는 볼 수 없는 값이다
+고장 시점의 값은 그때까지의 건강 지표에 추정과 같은 추세(pdm.rul.model.fit_trend)를 맞춰 읽는다
+(잡음을 줄이고, 구간 평균이 과거로 늦는 것을 피한다). 영향 크기는 정답(라벨 옆 JSON)에서 읽으므로 여기(scoring)에 둔다.
 결과: data/models/<이름>.json (이상탐지 모델을 함께 담는다)
 """
 
@@ -27,7 +30,7 @@ from pdm.rul.model import RulModel, clock_at, fit_trend, run_clock
 from pdm.storage import read_since
 from scoring.score import BATCH_DIR
 from scoring.train_anomaly import MODEL_DIR
-from scoring.truth import RunTruth, read_batch
+from scoring.truth import NO_LIMIT, RunTruth, batch_rule, read_batch
 
 BUNDLED_DIR = ROOT / "models"
 
@@ -63,9 +66,21 @@ def full_time(truth: RunTruth, fault: str) -> float | None:
     return next((ts for ts, s in truth.severity_log.get(fault, []) if s >= 1.0), None)
 
 
+def reference(truth: RunTruth, fault: str, rule: str, scale: float) -> tuple[float, float] | None:
+    """기준선을 읽을 (시각, 나눌 값). 그 실행에서 이 고장의 고장 시점이 없으면 None."""
+    if rule == "severity":
+        t100 = full_time(truth, fault)
+        return None if t100 is None else (t100, scale)  # None: 100% 전에 알람 정지로 끝났다
+    if fault in NO_LIMIT:  # 쿨러: 온도 경고나 알람 정지
+        ok = truth.t_fail is not None and truth.fail_reason in ("warning", "trip")
+        return (truth.t_fail, 1.0) if ok else None
+    t = truth.limit_ts.get(fault)
+    return None if t is None else (t, 1.0)
+
+
 def run_values(args: tuple) -> list[tuple[str, float]]:
-    """한 실행에서 대상별 (이름, 100%일 때의 건강 지표 ÷ 영향 크기)."""
-    model, db, truth, plans = args
+    """한 실행에서 대상별 (이름, 고장 시점의 건강 지표). severity 정의면 영향 크기로 나눈다."""
+    model, db, truth, plans, rule = args
     df = read_since(db, 0)
     hi = model.health(model.anomaly.windows(df))
     base = model.baseline(hi, float(df["ts"].iloc[0]))
@@ -78,23 +93,28 @@ def run_values(args: tuple) -> list[tuple[str, float]]:
     for t in model.usable():
         if t.threshold is not None or t.fault not in plans:
             continue
-        t100 = full_time(truth, t.fault)
-        if t100 is None:  # 100% 전에 알람 정지로 끝났다
+        ref = reference(truth, t.fault, rule, plans[t.fault]["scale"])
+        if ref is None:
             continue
+        t_ref, divisor = ref
         y = hi[t.name].to_numpy() - base[t.name]
-        ok = (hi.index.to_numpy() <= t100) & np.isfinite(y)
+        ok = (hi.index.to_numpy() <= t_ref) & np.isfinite(y)
         trend = fit_trend(run_h[ok], y[ok], hi[f"{t.name}_w"].to_numpy()[ok], tr["powers"], tr["t0_grid"], tr["min_points"])
         if trend is not None:
-            at_full = trend.value(float(clock_at(t100, clock_ts, clock_h)))
-            out.append((t.name, at_full / plans[t.fault]["scale"]))
+            out.append((t.name, trend.value(float(clock_at(t_ref, clock_ts, clock_h))) / divisor))
     return out
 
 
 def train(batch_dir: Path, cfg: dict, anomaly: NormalBehaviorModel, workers: int = 1) -> RulModel:
     model = RulModel(cfg, anomaly)
-    truths = [t for t in read_batch(batch_dir, "train") if t.has_fault]
+    rule = batch_rule(batch_dir)
+    truths = [t for t in read_batch(batch_dir, "train", rule) if t.has_fault]
     plans = fault_plans(batch_dir)
-    jobs = [(model, batch_dir / "runs" / f"{t.run_id}.sqlite", t, plans[t.run_id]) for t in truths]
+    to_learn = {t.fault for t in model.usable() if t.threshold is None}
+    jobs = [
+        (model, batch_dir / "runs" / f"{t.run_id}.sqlite", t, plans[t.run_id], rule)
+        for t in truths if t.faults & to_learn  # 학습할 기준선과 관계없는 실행은 읽지 않는다
+    ]
     if workers == 1:
         parts = [run_values(j) for j in jobs]
     else:
@@ -109,11 +129,11 @@ def train(batch_dir: Path, cfg: dict, anomaly: NormalBehaviorModel, workers: int
             continue
         v = values.get(t.name)
         if not v:
-            raise SystemExit(f"{t.name}: 학습용 데이터에 {t.fault} 고장이 100%까지 간 실행이 없어 기준선을 정할 수 없습니다")
+            raise SystemExit(f"{t.name}: 학습용 데이터에 {t.fault} 고장의 고장 시점이 있는 실행이 없어 기준선을 정할 수 없습니다")
         t.threshold = median(v)
         learned[t.name] = {"n": len(v), "p10": float(np.percentile(v, 10)), "p90": float(np.percentile(v, 90))}
     model.info |= {
-        "batch": batch_dir.name, "anomaly_model": anomaly.info.get("name", ""), "learned_thresholds": learned,
+        "batch": batch_dir.name, "failure": rule, "anomaly_model": anomaly.info.get("name", ""), "learned_thresholds": learned,
         "skipped_targets": [t.name for t in model.targets if t not in model.usable()],
         "trained_at": datetime.now().isoformat(timespec="seconds"),
     }

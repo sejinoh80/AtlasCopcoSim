@@ -1,10 +1,11 @@
-"""RUL 채점: uv run python -m scoring.score_rul --batch v0 --predictions mean_nbm_v2 [--split test]
+"""RUL 채점: uv run python -m scoring.score_rul --batch v0 --predictions mean_nbm_v2 [--split test] [--failure severity]
 
 RUL 모델의 예측(data/predictions/<데이터셋>/<모델>/)을 정답(manifest.csv, labels/)과 맞춰 잰다.
 결과: data/scores/<데이터셋>/rul_<모델>_<split>/ (summary.csv, points.csv, runs.csv, report.md)
 
 규칙 (모델이 바뀌어도 그대로 둔다)
-- 정답 RUL: 시각 t부터 고장 시점(scoring.truth의 t_fail: 진행률 100% 또는 알람 정지)까지의 달력 시간 [h].
+- 정답 RUL: 시각 t부터 고장 시점(scoring.truth의 t_fail)까지의 달력 시간 [h]. 고장 시점의 정의는 데이터셋에 따라
+  limit(열화량 한계 도달, 온도 경고, 알람 정지 중 먼저) 또는 severity(진행률 100% 또는 알람 정지)이고 --failure로 바꾼다.
 - 고장 수명: 고장 시작(진행률 0%) ~ 고장 시점. 시점 λ는 그 안의 비율이다 (λ = 0.5면 수명의 절반이 지난 때).
   λ 시점마다 그때 이어지고 있는 예측(흐른 시간만큼 줄인 값)을 정답과 비교한다. 예측이 없으면 "예측 없음"이다.
 - 허용 범위: |예측 - 정답| ≤ max(α × 정답, 하한). 하한은 고장 직전에 허용 범위가 0으로 줄어드는 것을 막는다.
@@ -23,8 +24,8 @@ from statistics import median
 
 from common.config import ROOT
 from scoring.predictions import Prediction, Timeline, read_predictions
-from scoring.score import BATCH_DIR, SCORE_DIR, _cell, _fmt
-from scoring.truth import RunTruth, read_batch
+from scoring.score import BATCH_DIR, FAILURE_TEXT, SCORE_DIR, _cell, _fmt, out_name
+from scoring.truth import RULES, RunTruth, batch_rule, read_batch
 
 PREDICTION_DIR = ROOT / "data" / "predictions"
 LAMBDAS = (0.5, 0.7, 0.8, 0.9)
@@ -236,6 +237,7 @@ def report(runs: list[RunScore], point_rows: list[dict], run_rows: dict[str, dic
         "",
         f"- 데이터셋 {info['batch']}, 구분 {info['split']}, 실행 {total['runs']}회 "
         f"(채점한 고장 실행 {total['scored']}회, 고장 시점 없이 끝난 고장 실행 {total['no_fail']}회)",
+        f"- 정답 RUL: {FAILURE_TEXT[info['failure']]}까지",
         f"- 허용 범위: |예측 - 정답| ≤ max({rules.alpha:g} × 정답 RUL, {rules.floor_h:g} h)",
         "- λ: 고장 수명(고장 시작 ~ 고장 시점) 중 지난 비율. 그 시점에 이어지고 있는 예측을 본다",
         "- 허용 범위 안: 예측 없음도 실패로 센다. 늦은 예측: 예측 RUL이 정답보다 긺 (정비를 놓칠 위험)",
@@ -282,16 +284,19 @@ def main() -> None:
     parser.add_argument("--split", default="test", help="채점할 구분: test(기본), train, all")
     parser.add_argument("--alpha", type=float, default=ALPHA, help="허용 범위: 정답 RUL 대비 비율")
     parser.add_argument("--floor-h", type=float, default=FLOOR_H, help="허용 범위의 하한 [h]")
+    parser.add_argument("--failure", choices=RULES, help="고장 시점 정의 (scoring.truth). 생략하면 데이터셋의 기본")
     args = parser.parse_args()
     if args.alpha <= 0 or args.floor_h < 0:
         parser.error("--alpha는 0보다 크고 --floor-h는 0 이상이어야 합니다")
-    truths = read_batch(BATCH_DIR / args.batch, None if args.split == "all" else args.split)
+    batch_dir = BATCH_DIR / args.batch
+    failure = args.failure or batch_rule(batch_dir)
+    truths = read_batch(batch_dir, None if args.split == "all" else args.split, failure)
     if not truths:
         raise SystemExit(f"{args.batch}에 구분이 {args.split}인 끝난 실행이 없습니다")
     rules = Rules(args.alpha, args.floor_h)
     runs, points = score_batch(truths, PREDICTION_DIR / args.batch / args.predictions, rules)
-    out_dir = SCORE_DIR / args.batch / f"rul_{args.predictions}_{args.split}"
-    info = {"model": args.predictions, "batch": args.batch, "split": args.split}
+    out_dir = SCORE_DIR / args.batch / out_name(f"rul_{args.predictions}_{args.split}", failure, batch_dir)
+    info = {"model": args.predictions, "batch": args.batch, "split": args.split, "failure": failure}
     print(write_results(out_dir, runs, points, rules, info))
     print(f"결과: {out_dir}")
 

@@ -9,7 +9,7 @@ from functools import partial
 from common.config import ROOT, load_yaml
 from common.fault_panel import ALARM_RESET, FaultPanel
 from common.register_map import RegisterMap
-from simulator.controller import State
+from simulator.controller import FAULT_WARN_ELEMENT_TEMP, State
 from simulator.faults import FaultInjector
 from simulator.labels import LabelLog
 from simulator.machine import DT, create_machine
@@ -77,6 +77,7 @@ async def run(cfg: dict) -> None:
     next_log = last
     pending = 0.0  # 아직 진행하지 않은 시뮬레이션 시간
     state = None
+    warned = False  # 직전 스텝에 온도 경고 중이었나
     try:
         while True:
             now = time.monotonic()
@@ -88,6 +89,10 @@ async def run(cfg: dict) -> None:
                 machine.step()
                 pending -= DT
                 stepped = True
+                warning = machine.controller.fault == FAULT_WARN_ELEMENT_TEMP
+                if warning and not warned:
+                    labels.mark(time.time(), machine.t, "warning")
+                warned = warning
                 if machine.controller.state is not state:
                     state = machine.controller.state
                     log.info("[%s] 상태 -> %s", _clock(machine.hour), State(state).name)

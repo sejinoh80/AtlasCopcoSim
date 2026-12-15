@@ -3,6 +3,10 @@
 고장은 시나리오(config/faults.yaml)로 예약하거나, 실행 중에 start/clear로 켜고 끈다.
 시나리오의 시작 시각·진행 기간·진행 곡선·영향 크기는 [최소, 최대] 범위로 줄 수 있고,
 그러면 실행할 때마다 그 안에서 뽑는다. 뽑은 값은 plan에 남아 정답 기록에 쓰인다.
+
+한계: 고장마다 effects(영향 크기 1배의 진행률 100%)가 그 고장의 한계다. 실제 열화량(영향 크기 × 진행률)이
+한계에 닿으면 limit 이벤트를 남긴다. 실물의 필터 차압 경고처럼 기계와 무관한 고정 한계다 (docs/rul.md 6-5).
+after_full이 continue면 진행률 100% 뒤에도 같은 곡선으로 열화가 계속되어, 영향 크기가 1보다 작은 기계도 결국 한계에 닿는다.
 """
 
 import math
@@ -19,6 +23,11 @@ CURVES = {"power": (), "s_curve": ("knee",), "two_rate": ("knee", "ratio")}
 CURVE_DEFAULTS = {"knee": 0.5, "ratio": 4.0}
 S_CURVE_STEEPNESS = 10.0  # S자 곡선의 가파름. 클수록 knee 근처에서 몰아서 진행한다
 MAX_LOSS = 0.95  # *_loss 항목(줄어드는 비율)의 상한. 1이면 쿨러·흡입이 완전히 막혀 계산이 깨진다
+# 진행률 100% 뒤의 열화 (faults.yaml의 after_full). 생략하면 hold (v0, v0_curves를 만든 방식)
+AFTER_FULL = ("hold", "continue")
+MAX_SEVERITY = 2.0  # continue에서 진행률의 상한. 오래 돌려도 값이 터무니없어지지 않게 한다
+# continue에서 한계에 끝내 닿지 않는 고장(예: 끝에서 멈추는 S자 곡선, 영향 크기 < 1)을 "끝났다"고 보는 운전 시간 비율
+GIVE_UP_RATIO = 1.5
 
 
 @dataclass(frozen=True)
@@ -54,17 +63,27 @@ class FaultPlan:
     ratio: float | None = None
 
 
-def progress(x: float, curve: str = "power", exponent: float = 1.0, knee: float = 0.5, ratio: float = 4.0) -> float:
+def progress(
+    x: float, curve: str = "power", exponent: float = 1.0, knee: float = 0.5, ratio: float = 4.0,
+    extend: bool = False,
+) -> float:
     """진행 곡선: 운전 시간 비율 x(0~1) → 진행률(0~1). 모두 0에서 0, 1에서 1이다.
 
     power     x^exponent. 1은 일정하게, 클수록 처음엔 느리다가 나중에 빨라진다
     s_curve   S자. 처음과 끝은 느리고 knee 근처에서 빠르다 (로지스틱 곡선을 0~1로 맞춘 것)
     two_rate  knee까지 일정하게 느리다가 그 뒤로 ratio배 빨라진다 (예: 베어링 박리가 시작된 뒤)
+
+    extend면 x > 1에서도 같은 식으로 이어 간다 (MAX_SEVERITY까지). power와 two_rate는 계속 오르고,
+    s_curve는 1 근처에서 거의 멈춘다. 아니면 x ≥ 1에서 1이다.
     """
     if x <= 0.0:
         return 0.0
-    if x >= 1.0:
-        return 1.0
+    if x >= 1.0:  # 100% 뒤 (반올림 오차로 1 아래로 내려가지 않게 한다)
+        return min(max(_curve(x, curve, exponent, knee, ratio), 1.0), MAX_SEVERITY) if extend else 1.0
+    return _curve(x, curve, exponent, knee, ratio)
+
+
+def _curve(x: float, curve: str, exponent: float, knee: float, ratio: float) -> float:
     if curve == "power":
         return x**exponent
     if curve == "s_curve":
@@ -87,18 +106,34 @@ class Fault:
     curve: str = "power"
     knee: float = CURVE_DEFAULTS["knee"]
     ratio: float = CURVE_DEFAULTS["ratio"]
+    extend: bool = False  # 진행률 100% 뒤에도 열화가 계속된다 (after_full: continue)
     started: bool = False
     worn_s: float = 0.0  # 고장이 시작된 뒤 모터가 돈 시간
     reported: float = 0.0  # 마지막으로 이벤트에 남긴 진행률
+    at_limit: bool = False  # 실제 열화량이 한계에 닿았다 (limit 이벤트를 남겼다)
+
+    @property
+    def worn_ratio(self) -> float:
+        """운전 시간 비율 (진행 기간 대비)."""
+        if not self.started:
+            return 0.0
+        return math.inf if self.duration_s == 0 else self.worn_s / self.duration_s
 
     @property
     def severity(self) -> float:
-        """진행률 0~1."""
+        """진행률. 0~1 (extend면 MAX_SEVERITY까지)."""
         if not self.started:
             return 0.0
         if self.duration_s == 0:
             return 1.0
-        return progress(self.worn_s / self.duration_s, self.curve, self.exponent, self.knee, self.ratio)
+        return progress(self.worn_ratio, self.curve, self.exponent, self.knee, self.ratio, self.extend)
+
+    @property
+    def finished(self) -> bool:
+        """더 지켜볼 것이 없다: 진행률 100%에 닿았고, extend면 한계에도 닿았다 (끝내 못 닿는 곡선은 GIVE_UP_RATIO에서 포기)."""
+        if self.worn_ratio < 1.0:
+            return False
+        return not self.extend or self.at_limit or self.worn_ratio >= GIVE_UP_RATIO
 
 
 def _pick(rng: np.random.Generator, value, name: str, key: str) -> float:
@@ -120,6 +155,9 @@ class FaultInjector:
         self.effects: dict[str, dict[str, float]] = cfg["effects"]
         for effect in self.effects.values():
             Wear(**effect)  # 잘못된 항목 이름을 실행 초기에 걸러낸다
+        self.after_full = cfg.get("after_full", "hold")
+        if self.after_full not in AFTER_FULL:
+            raise ValueError(f"after_full은 {', '.join(AFTER_FULL)} 중 하나: {self.after_full!r}")
         rng = rng or np.random.default_rng()
         self.faults: dict[str, Fault] = {}
         self.plan: dict[str, FaultPlan] = {}
@@ -152,10 +190,18 @@ class FaultInjector:
             self.plan[name] = plan
             self.faults[name] = Fault(
                 plan.start_h * 3600, plan.duration_h * 3600, plan.exponent, plan.scale, curve,
-                **{key: values[key] for key in CURVES[curve]},
+                **{key: values[key] for key in CURVES[curve]}, extend=self.extend,
             )
         self._t = 0.0
         self._events: list[FaultEvent] = []
+
+    @property
+    def extend(self) -> bool:
+        return self.after_full == "continue"
+
+    def finished(self, name: str) -> bool:
+        """일괄 생성의 끝내기 판단용. 예약만 되고 시작하지 않은 고장은 False."""
+        return name in self.faults and self.faults[name].finished
 
     def active(self, name: str) -> bool:
         return name in self.faults and self.faults[name].started
@@ -168,7 +214,7 @@ class FaultInjector:
         if name not in self.effects:
             raise ValueError(f"정의되지 않은 고장: {name}")
         if not self.active(name):
-            self.faults[name] = Fault(self._t, duration_s)
+            self.faults[name] = Fault(self._t, duration_s, extend=self.extend)
             self._begin(name)
 
     def clear(self, name: str) -> None:
@@ -210,6 +256,9 @@ class FaultInjector:
             severity = f.severity
             if severity - f.reported >= SEVERITY_STEP or severity == 1.0 > f.reported:
                 self._emit("progress", name)
+            if f.started and not f.at_limit and f.scale * severity >= 1.0:
+                f.at_limit = True
+                self._emit("limit", name)
             for key, full in self.effects[name].items():
                 total[key] = total.get(key, 0.0) + full * f.scale * severity
         for key in total:

@@ -15,16 +15,18 @@ from simulator.controller import (
     FAULT_WARN_ELEMENT_TEMP,
     State,
 )
-from simulator.faults import CURVES, FaultInjector, Wear, progress
+from simulator.faults import CURVES, GIVE_UP_RATIO, MAX_SEVERITY, FaultInjector, Wear, progress
 from simulator.labels import LabelLog
 from simulator.machine import Machine
 from simulator.main import fault_status
 
-CFG = load_yaml("faults.yaml")
+# 대부분의 시험은 "진행률 100%의 영향"을 본다. 100% 뒤에도 열화가 계속되는 경우(continue)는 따로 시험한다
+CFG = load_yaml("faults.yaml") | {"after_full": "hold"}
 
 
-def injector(*specs: dict, seed: int | None = None) -> FaultInjector:
-    return FaultInjector(CFG | {"scenarios": {"t": list(specs)}}, "t", np.random.default_rng(seed))
+def injector(*specs: dict, seed: int | None = None, after_full: str = "hold") -> FaultInjector:
+    cfg = CFG | {"scenarios": {"t": list(specs)}, "after_full": after_full}
+    return FaultInjector(cfg, "t", np.random.default_rng(seed))
 
 
 def steady(fault: str | None, demand: float = 8.0, hours: int = 3, ambient: float = 24) -> Machine:
@@ -109,6 +111,51 @@ def test_curve_options_in_scenarios():
                 {"curve": "two_rate", "ratio": 0.5}):
         with pytest.raises(ValueError):
             injector(base | bad)
+
+
+def test_progress_after_full():
+    """extend면 100% 뒤에도 같은 식으로 이어 간다. power·two_rate는 오르고 S자는 1 근처에서 멈춘다."""
+    assert progress(1.2, "power", 2.0, extend=True) == pytest.approx(1.44)
+    assert progress(3.0, "power", 2.0, extend=True) == MAX_SEVERITY
+    slow = 1 / (0.5 + 4 * 0.5)
+    assert progress(1.1, "two_rate", knee=0.5, ratio=4, extend=True) == pytest.approx(1 + 4 * slow * 0.1)
+    assert 1.0 <= progress(2.0, "s_curve", knee=0.5, extend=True) < 1.01
+    for curve in CURVES:  # 100%에서 이어진다
+        assert progress(1.0, curve, 2.0, 0.6, 5.0, extend=True) == 1.0
+
+
+def test_limit_event_and_finished():
+    """실제 열화량(영향 크기 × 진행률)이 한계(영향 크기 1배의 100%)에 닿으면 limit 이벤트. 정의와 무관하게 남긴다."""
+    def run(spec, after_full, hours):
+        inj = injector(spec, after_full=after_full)
+        limit = finished = None
+        for t in range(0, int(hours * 3600), 60):
+            inj.step(t, True, 60.0)
+            if limit is None and any(e.event == "limit" for e in inj.pop_events()):
+                limit = t / 3600
+            if finished is None and inj.finished("air_filter"):
+                finished = t / 3600
+        return inj, limit, finished
+
+    weak = {"fault": "air_filter", "start_h": 0, "duration_h": 1, "scale": 0.8}
+    inj, limit, finished = run(weak, "hold", 3)
+    assert limit is None and finished == pytest.approx(1, abs=0.02)  # 100%에서 멈춰 한계에 닿지 않는다
+    assert inj.severity("air_filter") == 1.0
+    inj, limit, finished = run(weak, "continue", 3)
+    assert limit == pytest.approx(1.25, abs=0.02) and finished == limit  # 1/0.8 = 125%에서 한계
+    assert inj.severity("air_filter") == MAX_SEVERITY
+
+    strong = weak | {"scale": 1.2}
+    _, limit, finished = run(strong, "continue", 3)
+    assert limit == pytest.approx(1 / 1.2, abs=0.02)  # 100% 전에 한계
+    assert finished == pytest.approx(1, abs=0.02)  # 끝내기는 100%까지 기다린다
+
+    stuck = weak | {"curve": "s_curve"}  # S자는 1 근처에서 멈춰 영향 크기 0.8로는 못 닿는다
+    _, limit, finished = run(stuck, "continue", 3)
+    assert limit is None and finished == pytest.approx(GIVE_UP_RATIO, abs=0.02)
+
+    with pytest.raises(ValueError):
+        injector(weak, after_full="forever")
 
 
 def test_making_one_item_a_range_keeps_other_draws():
@@ -239,7 +286,7 @@ def test_switching_faults_while_running():
     events = [(e.event, e.fault, round(e.severity, 3)) for e in inj.pop_events()]
     assert events == [
         ("fault_start", "bearing", 1.0), ("fault_start", "cooler", 0.0), ("progress", "cooler", 0.1),
-        ("fault_clear", "bearing", 1.0), ("fault_clear", "cooler", 0.1),
+        ("limit", "bearing", 1.0), ("fault_clear", "bearing", 1.0), ("fault_clear", "cooler", 0.1),
     ]
     assert inj.pop_events() == []
 

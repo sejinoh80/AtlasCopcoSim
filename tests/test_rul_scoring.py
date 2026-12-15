@@ -126,7 +126,7 @@ def test_summary_and_report():
     assert (run_rows["cooler"]["scored"], run_rows["cooler"]["never"]) == (2, 1)
     assert run_rows["normal"]["normal_estimate_ratio"] == pytest.approx(0.5)
     assert run_rows["전체"]["horizon_h_median"] == pytest.approx(30)
-    text = report(runs, point_rows, run_rows, RULES, {"model": "m", "batch": "b", "split": "test"})
+    text = report(runs, point_rows, run_rows, RULES, {"model": "m", "batch": "b", "split": "test", "failure": "limit"})
     assert "run0002" in text and "| 0.9 |" in text
 
 
@@ -150,6 +150,7 @@ def test_end_to_end_with_baselines(tmp_path):
         "units": {"train": [0, 0], "test": [1, 1]}, "scenarios": ["normal", "hot"], "repeats": 1,
         "end": {"after_faults_h": 0.1, "after_trip_h": 0.1, "normal_h": 0.3, "max_h": 4},
     }
+    src["faults"]["after_full"] = "hold"  # 컨트롤러 경고를 탐지로 쓰므로 이전 정의로 (test_scoring의 같은 시험 참고)
     batch = tmp_path / "batch"
     run_batch(cfg, batch, workers=1, sources=src)
     assert baseline.run(batch, tmp_path / "det", "controller") == 4

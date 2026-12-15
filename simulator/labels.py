@@ -2,7 +2,8 @@
 
 열: ts(실제 시각, 수집기의 ts와 같은 기준), sim_h(시뮬레이션 경과 시간), event, fault, severity,
 seed(난수 시드, run_start에만)
-event: run_start(fault 열에 시나리오 이름), fault_start, progress, fault_clear, trip(알람 정지), run_end
+event: run_start(fault 열에 시나리오 이름), fault_start, progress, limit(실제 열화량이 한계에 닿음), fault_clear,
+       warning(컨트롤러 온도 경고가 켜짐, 켜질 때마다), trip(알람 정지), run_end
 
 같은 이름의 JSON에는 이 실행의 조건을 남긴다: 시나리오, 시드, 개체 번호와 뽑은 기계 파라미터,
 고장마다 뽑은 진행 계획(시작 시각, 진행 기간, 진행 곡선, 영향 크기).
@@ -48,7 +49,7 @@ class LabelLog:
             self._write(ts, e.sim_s, e.event, e.fault, f"{e.severity:.4f}")
 
     def mark(self, ts: float, sim_s: float, event: str) -> None:
-        """고장 주입기 밖에서 생긴 이벤트. 예: trip(온도 알람으로 정지)."""
+        """고장 주입기 밖에서 생긴 이벤트. 예: warning(온도 경고), trip(온도 알람으로 정지)."""
         self._write(ts, sim_s, event, "", "")
 
     def close(self, ts: float, sim_s: float) -> None:

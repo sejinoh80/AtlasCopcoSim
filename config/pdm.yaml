@@ -14,8 +14,9 @@ database: data/ga.sqlite
 anomaly_model: models/nbm_v2.json
 
 # RUL 모델 (탐지기가 같은 구간 평균으로 계산한다). 학습할 때 쓴 이상탐지 모델이 위 anomaly_model과 같아야 하며,
-# 다르거나 파일이 없으면 RUL 없이 탐지만 한다. 기본값은 v0으로 만든 rul_v1 (models/nbm_v2.json으로 학습).
-rul_model: models/rul_v1.json
+# 다르거나 파일이 없으면 RUL 없이 탐지만 한다. 기본값은 v0_limit으로 만든 rul_v2 (models/nbm_v2.json으로 학습.
+# 기준선은 config/rul.yaml의 설정값이고 쿨러만 온도 경고 때의 값을 학습). 이전 기본값 rul_v1(v0, 진행률 100% 기준)도 남겨 둔다.
+rul_model: models/rul_v2.json
 
 # 대시보드 집계(시간·전력량)에 곱하는 시간 배속의 초기값. 화면에서 바꿀 수 있다.
 # 시뮬레이터의 --speed와 같은 값이어야 한다. 실물 GA는 1.

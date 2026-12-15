@@ -1,4 +1,4 @@
-"""채점: uv run python -m scoring.score --batch v1 --detections controller [--split test]
+"""채점: uv run python -m scoring.score --batch v1 --detections controller [--split test] [--failure severity]
 
 탐지 모델의 알람(data/detections/<데이터셋>/<모델>/)을 정답(manifest.csv, labels/)과 맞춰
 조기 탐지와 오탐을 잰다. 결과: data/scores/<데이터셋>/<모델>_<split>/ (summary.csv, runs.csv, report.md)
@@ -8,6 +8,7 @@
   고장 시점 이후에 처음 켜졌으면 놓친 것이다.
 - 오탐: 정상 구간에서 시작한 알람. 간격이 merge_min분 미만인 알람은 한 건으로 묶어 센다.
 - 고장 시점 이후의 알람은 정탐에도 오탐에도 세지 않는다.
+- 고장 시점의 정의는 scoring.truth (기본은 데이터셋에 따라 limit 또는 severity, --failure로 바꾼다).
 """
 
 import argparse
@@ -19,12 +20,16 @@ from statistics import median
 
 from common.config import ROOT
 from scoring.alarms import Alarm, merge, read_alarms
-from scoring.truth import RunTruth, read_batch
+from scoring.truth import RULES, RunTruth, batch_rule, read_batch
 
 BATCH_DIR = ROOT / "data" / "batches"
 DETECTION_DIR = ROOT / "data" / "detections"
 SCORE_DIR = ROOT / "data" / "scores"
 MERGE_MIN = 10
+FAILURE_TEXT = {  # 보고서에 적는 고장 시점 정의
+    "limit": "고장 시점(열화량 한계 도달, 온도 경고, 알람 정지 중 먼저)",
+    "severity": "고장 시점(진행률 100% 또는 알람 정지)",
+}
 
 
 @dataclass
@@ -150,6 +155,11 @@ def write_results(out_dir: Path, scores: list[RunScore], summary: list[dict], in
     (out_dir / "report.md").write_text(report(scores, summary, info), encoding="utf-8")
 
 
+def out_name(name: str, failure: str, batch_dir: Path) -> str:
+    """결과 폴더 이름. 데이터셋의 기본이 아닌 고장 시점 정의로 채점하면 뒤에 정의 이름을 붙인다."""
+    return name if failure == batch_rule(batch_dir) else f"{name}_{failure}"
+
+
 def _fmt(value, spec: str, scale: float = 1, unit: str = "") -> str:
     return "-" if value is None else format(value * scale, spec) + unit
 
@@ -159,7 +169,7 @@ def report(scores: list[RunScore], summary: list[dict], info: dict) -> str:
         f"# 채점 결과: {info['model']}",
         "",
         f"- 데이터셋 {info['batch']}, 구분 {info['split']}, 실행 {len(scores)}회, 알람 묶기 {info['merge_min']:g}분",
-        "- 탐지율: 고장 시작 ~ 고장 시점(진행률 100% 또는 알람 정지) 사이에 시작한 알람이 있는 비율",
+        f"- 탐지율: 고장 시작 ~ {FAILURE_TEXT[info['failure']]} 사이에 시작한 알람이 있는 비율",
         "- 선행 시간: 탐지부터 고장 시점까지. 진행률: 탐지할 때의 고장 진행률",
         "- 오탐: 정상 구간에서 시작한 알람, 정상 1,000시간당 건수",
         "",
@@ -187,15 +197,21 @@ def main() -> None:
     parser.add_argument("--detections", required=True, help="모델 이름 (data/detections/<데이터셋>/<모델>)")
     parser.add_argument("--split", default="test", help="채점할 구분: test(기본), train, all")
     parser.add_argument("--merge-min", type=float, default=MERGE_MIN, help="이보다 가까운 알람은 한 건으로 [분]")
+    parser.add_argument("--failure", choices=RULES, help="고장 시점 정의 (scoring.truth). 생략하면 데이터셋의 기본")
     args = parser.parse_args()
     if args.merge_min < 0:
         parser.error("--merge-min은 0 이상이어야 합니다")
-    truths = read_batch(BATCH_DIR / args.batch, None if args.split == "all" else args.split)
+    batch_dir = BATCH_DIR / args.batch
+    failure = args.failure or batch_rule(batch_dir)
+    truths = read_batch(batch_dir, None if args.split == "all" else args.split, failure)
     if not truths:
         raise SystemExit(f"{args.batch}에 구분이 {args.split}인 끝난 실행이 없습니다")
     scores, summary = score_batch(truths, DETECTION_DIR / args.batch / args.detections, args.merge_min * 60)
-    out_dir = SCORE_DIR / args.batch / f"{args.detections}_{args.split}"
-    info = {"model": args.detections, "batch": args.batch, "split": args.split, "merge_min": args.merge_min}
+    out_dir = SCORE_DIR / args.batch / out_name(f"{args.detections}_{args.split}", failure, batch_dir)
+    info = {
+        "model": args.detections, "batch": args.batch, "split": args.split, "merge_min": args.merge_min,
+        "failure": failure,
+    }
     write_results(out_dir, scores, summary, info)
     print(report(scores, summary, info))
     print(f"결과: {out_dir}")

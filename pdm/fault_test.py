@@ -16,7 +16,7 @@ from common.fault_panel import ALARM_RESET, FaultPanel
 @dataclass(frozen=True)
 class FaultState:
     active: bool
-    severity: float  # 0~1
+    severity: float  # 진행률 0~1 (after_full: continue면 1을 넘을 수 있다)
 
 
 class FaultTest:

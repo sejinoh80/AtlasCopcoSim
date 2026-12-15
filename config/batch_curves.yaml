@@ -3,7 +3,7 @@
 # 같은 개체에서 v0와 같은 곡선(power)도 함께 만들어, 처음 보는 개체 탓과 곡선 탓을 나눠 본다.
 # 나머지 항목의 뜻은 batch.yaml 참고.
 
-name: v0_curves
+name: v0_curves_limit     # v0_curves는 같은 설정을 faults.yaml의 after_full: hold로 만든 것이다 (batch.yaml 참고)
 seed: 2027                # v0(2026)와 다르게. 실행별 시드는 (seed, 개체, 시나리오, 반복)
 start_date: "2026-01-05"
 sample_s: 1

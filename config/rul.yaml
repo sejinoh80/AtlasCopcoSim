@@ -24,11 +24,15 @@ interval: {z: 1.28, threshold_spread: 0.25}
 #       relative  방향 × (실측 - 예상) / 예상            (운전점에 비례하는 영향)
 #       speed     방향 × (실측 - 예상) / (회전수/ref_speed_rpm)^speed_exponent  (회전수가 높을수록 커지는 영향)
 #   activate_with: 추정을 켜는 이상탐지 점수 (생략하면 anomaly와 같은 대상). 여럿이면 가장 큰 값
-#   threshold: 고장 기준선 (건강 지표 단위). 생략하면 학습 데이터에서 정한다 (scoring.train_rul, 시뮬레이터 임시값).
-#              실물에서는 제조사 정비 기준으로 적는다
+#   threshold: 고장 기준선 (건강 지표 단위). 생략하면 학습 데이터의 고장 시점에서 정한다 (scoring.train_rul).
+#              실물에서는 제조사 한계(차압 경고 값 등)를 건강 지표 단위로 옮겨 적는다
+#
+# 기준선은 고장의 한계(config/faults.yaml의 effects, 영향 크기 1배의 100%)를 건강 지표 단위로 옮긴 값이다 (시뮬레이터 임시값).
+# 정답의 한계와 같은 곳에서 나온 값이라, 실물에서 생길 옮겨 적기 오차는 민감도 시험(predict_rul --threshold-scale)으로 따로 잰다.
+# 쿨러는 실물에서 오염 정도의 한계가 아니라 출구 온도 경고(110 °C)가 고장 시점이라, 경고가 난 때의 값을 학습한다 (docs/rul.md 6-5).
 targets:
-  fad:          {anomaly: fad,          fault: air_filter, hi: relative}   # 토출량 감소율
-  oil_pressure: {anomaly: oil_pressure, fault: oil_filter, hi: absolute}   # 오일 압력 강하 [bar]
-  vibration:    {anomaly: vibration,    fault: bearing,    hi: speed, ref_speed_rpm: 6450, speed_exponent: 1.5}  # 최대 회전수 환산 진동 증가 [mm/s]
-  temp_gap:     {anomaly: temp_gap,     fault: oil,        hi: relative}   # 출구-오일 온도 차 증가율
-  cooler:       {anomaly: oil_temp,     fault: cooler,     hi: absolute, activate_with: [element_temp, oil_temp]}  # 오일 온도 상승 [°C]
+  fad:          {anomaly: fad,          fault: air_filter, hi: relative, threshold: 0.12}   # 토출량 감소율 (intake_loss)
+  oil_pressure: {anomaly: oil_pressure, fault: oil_filter, hi: absolute, threshold: 1.5}    # 오일 압력 강하 [bar] (oil_dp_bar)
+  vibration:    {anomaly: vibration,    fault: bearing,    hi: speed, ref_speed_rpm: 6450, speed_exponent: 1.5, threshold: 5.0}  # 최대 회전수 환산 진동 증가 [mm/s] (vibration_mm_s)
+  temp_gap:     {anomaly: temp_gap,     fault: oil,        hi: relative, threshold: 0.49}   # 출구-오일 온도 차 증가율 (유량 30% 감소 + 마찰 4%의 정상상태 계산)
+  cooler:       {anomaly: oil_temp,     fault: cooler,     hi: absolute, activate_with: [element_temp, oil_temp]}  # 오일 온도 상승 [°C]. 학습

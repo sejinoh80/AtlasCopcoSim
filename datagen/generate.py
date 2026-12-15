@@ -16,12 +16,12 @@ from pathlib import Path
 from common.register_map import RegisterMap
 from pdm.collector import to_record
 from pdm.storage import Storage
-from simulator.controller import State
+from simulator.controller import FAULT_WARN_ELEMENT_TEMP, State
 from simulator.labels import LabelLog
 from simulator.machine import create_machine
 
 COMMIT_ROWS = 3600  # 이만큼 모아서 한 번에 커밋한다
-CHECK_EVERY_S = 60  # 고장이 모두 100%에 도달했는지 확인하는 간격 [s]
+CHECK_EVERY_S = 60  # 고장이 모두 끝났는지(100%, after_full: continue면 한계까지) 확인하는 간격 [s]
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ class RunSpec:
 class EndRule:
     """실행을 끝내는 시점. 아래 중 먼저 오는 쪽 [h]."""
 
-    after_faults_h: float  # 모든 고장이 100%에 도달한 뒤 더 돌리는 시간
+    after_faults_h: float  # 모든 고장이 끝난 뒤 더 돌리는 시간 (100%, after_full: continue면 한계에도 닿은 뒤)
     after_trip_h: float  # 알람으로 정지한 뒤 더 돌리는 시간 (리셋할 사람이 없어 계속 멈춰 있다)
     normal_h: float  # 고장이 없는 시나리오의 길이
     max_h: float  # 어떤 경우에도 여기서 끝낸다
@@ -100,6 +100,7 @@ def generate(
     names = list(faults.faults)
     limit_s = (end.max_h if names else min(end.normal_h, end.max_h)) * 3600
     done_at = trip_at = None
+    warned = False  # 직전 스텝에 온도 경고 중이었나
     rows: list[tuple[float, dict[str, float]]] = []
     count = 0
     step = 0
@@ -113,8 +114,12 @@ def generate(
         if trip_at is None and machine.controller.state is State.ALARM:
             trip_at = machine.t
             labels.mark(ts0 + machine.t, machine.t, "trip")
+        warning = machine.controller.fault == FAULT_WARN_ELEMENT_TEMP
+        if warning and not warned:  # 경고가 새로 켜질 때마다
+            labels.mark(ts0 + machine.t, machine.t, "warning")
+        warned = warning
         if names and done_at is None and step % CHECK_EVERY_S == 0:
-            if all(faults.severity(n) >= 1.0 for n in names):
+            if all(faults.finished(n) for n in names):
                 done_at = machine.t
         reason = _end_reason(machine.t, limit_s, bool(names), done_at, trip_at, end)
         if reason:

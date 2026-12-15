@@ -169,10 +169,13 @@ def test_end_to_end_on_small_batch(tmp_path):
     cfg["baseline_h"] = 1
     cfg["targets"] = {k: v for k, v in cfg["targets"].items() if k in ("oil_pressure", "fad")}
     cfg["targets"]["fad"]["threshold"] = 0.1  # 설정에 적은 기준선은 학습하지 않는다
+    cfg["targets"]["oil_pressure"].pop("threshold", None)  # 이것은 학습한다
     model = train_rul(batch, cfg, anomaly, workers=1)
     thr = {t.name: t.threshold for t in model.targets}
     assert thr["fad"] == 0.1 and list(model.info["learned_thresholds"]) == ["oil_pressure"]
-    assert thr["oil_pressure"] == pytest.approx(1.5, rel=0.1)  # 시뮬레이터의 오일 차압 증가 1.5 bar
+    # 영향 크기 0.9~1.1이어도 한계(limit 이벤트) 때의 값이라 시뮬레이터의 한계 1.5 bar 근처다
+    assert model.info["failure"] == "limit"
+    assert thr["oil_pressure"] == pytest.approx(1.5, rel=0.1)
     path = tmp_path / "rul.json"
     model.save(path)
 

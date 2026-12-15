@@ -9,7 +9,7 @@ from datagen.batch import load_sources, run_batch
 from scoring import baseline
 from scoring.alarms import Alarm, from_flags, merge, read_alarms, write_alarms
 from scoring.score import score_batch, score_run, summarize
-from scoring.truth import RunTruth, read_batch, read_labels
+from scoring.truth import RunTruth, batch_rule, read_batch, read_labels
 from simulator.faults import FaultEvent
 from simulator.labels import LabelLog
 
@@ -110,6 +110,24 @@ def test_read_labels(tmp_path):
     assert (truth.t_start, truth.t_fail, truth.fail_reason) == (1000 + 20 * H, 1000 + 60 * H, "trip")
     assert truth.severity(1000 + 49 * H) == 0.0 and truth.severity(1000 + 55 * H) == 0.5
 
+    # limit 정의: 열화량 한계(쿨러는 빼고), 온도 경고, 알람 정지 중 먼저
+    log = LabelLog(tmp_path, "mixed", 1000.0, 7, "run0002")
+    log.write(1000 + 10 * H, [FaultEvent(10 * H, "fault_start", "cooler", 0.0)])
+    log.write(1000 + 12 * H, [FaultEvent(12 * H, "fault_start", "bearing", 0.0)])
+    log.write(1000 + 40 * H, [FaultEvent(40 * H, "limit", "cooler", 0.9)])  # 쿨러 한계는 보지 않는다
+    log.mark(1000 + 45 * H, 45 * H, "warning")
+    log.write(1000 + 50 * H, [FaultEvent(50 * H, "limit", "bearing", 0.8)])
+    log.write(1000 + 52 * H, [FaultEvent(52 * H, "progress", "bearing", 1.0)])
+    log.mark(1000 + 60 * H, 60 * H, "trip")
+    log.close(1000 + 90 * H, 90 * H)
+    read = lambda rule: read_labels(log.path, "run0002", "test", 3, "mixed", rule)  # noqa: E731
+    truth = read("limit")
+    assert (truth.t_fail, truth.fail_reason) == (1000 + 45 * H, "warning")
+    assert truth.limit_ts == {"cooler": 1000 + 40 * H, "bearing": 1000 + 50 * H}
+    assert (read("severity").t_fail, read("severity").fail_reason) == (1000 + 52 * H, "severity")
+    with pytest.raises(ValueError):
+        read("progress")
+
     cut = tmp_path / "cut.csv"
     cut.write_text("\n".join(log.path.read_text(encoding="utf-8").splitlines()[:-1]), encoding="utf-8")
     with pytest.raises(ValueError, match="run_end"):
@@ -128,8 +146,14 @@ def test_end_to_end_with_baselines(tmp_path):
         "units": {"train": [0, 0], "test": [1, 1]}, "scenarios": ["normal", "quick", "hot"], "repeats": 1,
         "end": {"after_faults_h": 0.1, "after_trip_h": 0.1, "normal_h": 0.3, "max_h": 4},
     }
+    # 컨트롤러 경고를 탐지로 쓰는 기준선을 보므로 이전 정의(진행률 100%)로 만든다.
+    # limit 정의에서는 온도 경고가 곧 고장 시점이라 controller 기준선이 미리 탐지할 수 없다
+    src["faults"]["after_full"] = "hold"
     batch = tmp_path / "batch"
     run_batch(cfg, batch, workers=1, sources=src)
+    assert batch_rule(batch) == "severity"
+    with pytest.raises(SystemExit, match="limit"):
+        read_batch(batch, rule="limit")  # hold 데이터에는 limit·warning 이벤트가 없다
     truths = read_batch(batch)
     assert len(truths) == 6 and len(read_batch(batch, "test")) == 3
     hot = [t for t in truths if t.scenario == "hot"]

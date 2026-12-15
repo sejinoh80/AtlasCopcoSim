@@ -102,6 +102,12 @@ def test_end_conditions(tmp_path):
     assert trip.end_reason == "trip"
     rows = measurements(paths(tmp_path, "run0001")[0])
     assert rows[-1][list(RegisterMap.load().by_name).index("state") + 1] == int(State.ALARM)
+    # 정답 라벨: 온도 경고가 켜질 때마다 warning, 그 뒤 알람 정지 trip
+    events = [e["event"] for e in csv.DictReader(open(tmp_path / "labels" / "run0001_hot.csv", encoding="utf-8"))]
+    assert "warning" in events and events.index("warning") < events.index("trip")
+    code = list(RegisterMap.load().by_name).index("fault_code") + 1
+    onsets = sum(1 for a, b in zip(rows, rows[1:]) if a[code] != 101 and b[code] == 101)
+    assert events.count("warning") == onsets + (rows[0][code] == 101)
 
     normal = generate(spec("normal", "run0002"), EndRule(24, 1, 0.5, 6), tmp_path, START, 1, src)
     assert (normal.end_reason, normal.sim_h) == ("normal", 0.5)

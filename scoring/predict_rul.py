@@ -1,7 +1,10 @@
-"""RUL 모델 적용: uv run python -m scoring.predict_rul --batch v0 --model rul_v1
+"""RUL 모델 적용: uv run python -m scoring.predict_rul --batch v0 --model rul_v1 [--threshold-scale 0.9]
 
 데이터셋의 모든 측정 DB(runs/*.sqlite)에 RUL 모델을 적용해 예측 파일을 만든다. 정답은 읽지 않는다.
 결과: data/predictions/<데이터셋>/<모델>/<run_id>.csv (scoring.predictions 형식) → scoring.score_rul로 채점
+
+--threshold-scale: 기준선 민감도 시험. 모든 대상의 고장 기준선에 이 배율을 곱해 적용한다. 실물에서 제조사 한계를
+건강 지표 단위로 옮겨 적을 때의 오차를 흉내 낸다. 결과는 <모델>_t<배율> (예: rul_v2_t0.9)
 """
 
 import argparse
@@ -18,15 +21,21 @@ from scoring.train_anomaly import MODEL_DIR
 
 
 def predict_run(args: tuple) -> int:
-    model_path, db, out = args
+    model_path, db, out, threshold_scale = args
     model = RulModel.load(model_path)
+    for t in model.targets:
+        if t.threshold is not None:
+            t.threshold *= threshold_scale
     estimates = model.estimate(read_since(db, 0))
     write_predictions(out, [Prediction(e.ts, e.rul_h, e.lo_h, e.hi_h, e.fault) for e in estimates])
     return sum(e.rul_h is not None for e in estimates)
 
 
-def run(batch_dir: Path, model_path: Path, out_dir: Path, workers: int = 1) -> int:
-    jobs = [(model_path, db, out_dir / f"{db.stem}.csv") for db in sorted((batch_dir / "runs").glob("*.sqlite"))]
+def run(batch_dir: Path, model_path: Path, out_dir: Path, workers: int = 1, threshold_scale: float = 1.0) -> int:
+    jobs = [
+        (model_path, db, out_dir / f"{db.stem}.csv", threshold_scale)
+        for db in sorted((batch_dir / "runs").glob("*.sqlite"))
+    ]
     if workers == 1:
         counts = [predict_run(j) for j in jobs]
     else:
@@ -40,9 +49,13 @@ def main() -> None:
     parser.add_argument("--batch", required=True, help="데이터셋 이름 (data/batches/<이름>)")
     parser.add_argument("--model", required=True, help="RUL 모델 이름 (data/models/<이름>.json)")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+    parser.add_argument("--threshold-scale", type=float, default=1.0, help="고장 기준선 배율 (민감도 시험)")
     args = parser.parse_args()
-    out_dir = PREDICTION_DIR / args.batch / args.model
-    total = run(BATCH_DIR / args.batch, MODEL_DIR / f"{args.model}.json", out_dir, args.workers)
+    if args.threshold_scale <= 0:
+        parser.error("--threshold-scale은 0보다 커야 합니다")
+    name = args.model if args.threshold_scale == 1 else f"{args.model}_t{args.threshold_scale:g}"
+    out_dir = PREDICTION_DIR / args.batch / name
+    total = run(BATCH_DIR / args.batch, MODEL_DIR / f"{args.model}.json", out_dir, args.workers, args.threshold_scale)
     print(f"추정 {total}건 → {out_dir}")
 
 

@@ -66,7 +66,7 @@ Linux, WSL(Windows), macOS에서 쓴다. Windows에서는 WSL의 Ubuntu 터미�
    uv run pytest
    ```
 
-- 이상탐지·RUL 모델(`models/nbm_v2.json`, `models/rul_v1.json`)은 저장소에 들어 있어 바로 쓸 수 있다. 학습 데이터(`data/`)는 저장소에 없으며,
+- 이상탐지·RUL 모델(`models/nbm_v2.json`, `models/rul_v2.json`)은 저장소에 들어 있어 바로 쓸 수 있다. 학습 데이터(`data/`)는 저장소에 없으며,
   모델을 다시 학습하거나 채점할 때만 만든다 ([학습 데이터, 채점, 이상탐지](docs/anomaly.md) 참고).
 - 나중에 코드를 새로 받으면(`git pull`) `uv sync`를 한 번 더 실행해 패키지를 맞춘다.
 

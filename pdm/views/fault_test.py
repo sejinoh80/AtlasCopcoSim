@@ -71,7 +71,7 @@ def _card(
             f'<div class="ov-title">{escape(label)} '
             f'{badge(f"고장 {state.severity:.0%}" if state.active else "정상", style)}</div>'
             f'<div class="ov-sub ov-fault-sign">{escape(panel.signs.get(name, ""))}</div>'
-            f'<div class="ov-bar ov-bar-bad ov-bar-full"><i style="width:{state.severity:.1%}"></i></div>'
+            f'<div class="ov-bar ov-bar-bad ov-bar-full"><i style="width:{min(state.severity, 1.0):.1%}"></i></div>'
             + _detection(status, rul)
         )
         on, off = st.columns(2)

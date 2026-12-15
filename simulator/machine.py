@@ -86,4 +86,4 @@ def create_machine(
     fault_rng = np.random.default_rng(run_streams(seed)[2])
     faults = FaultInjector(c["faults"], fault_scenario, fault_rng)
     machine = Machine(machine_cfg, c["scenario"], seed, faults)
-    return machine, unit_info | {"faults": faults.plan_dict()}
+    return machine, unit_info | {"faults": faults.plan_dict(), "after_full": faults.after_full}
