@@ -1,13 +1,17 @@
-"""진단: 이상탐지 모델(탐지기)의 판정 결과. 고장별 상태, 점수 추세, 근거, 알람 이력."""
+"""진단: 탐지기의 판정 결과. 고장별 상태, 잔여 수명(RUL)과 건강 지표 추세, 점수 추세, 근거, 알람 이력."""
 
 from datetime import datetime
 from html import escape
 
 import altair as alt
+import numpy as np
 import pandas as pd
 import streamlit as st
 
-from pdm.diagnosis import FAULTS, LEVELS, RANK, FaultStatus, compressor_hours, fault_status
+from pdm.diagnosis import (
+    FAULTS, LEVELS, RANK, FaultStatus, HealthTarget, RulStatus, compressor_hours, fault_status, health_targets,
+    hours_text, rul_status,
+)
 from pdm.ui import BLUE, MUTED, ORANGE, RED, Data, badge, finish, local_time
 
 RANGES = {"24시간": 86400, "7일": 7 * 86400, "전체": None}  # 컴프레서 기준
@@ -15,7 +19,7 @@ MAX_POINTS = 2000
 COLORS = ["#2f9bea", "#5bd98a", "#f2b632", "#c38cf5", "#f08c2e", "#4fd1c5"]
 
 
-def _card(f: FaultStatus, now: float, data: Data) -> None:
+def _card(f: FaultStatus, now: float, data: Data, rul: RulStatus | None) -> None:
     text, style = LEVELS[f.level]
     t = f.main
     if t is None:
@@ -26,6 +30,8 @@ def _card(f: FaultStatus, now: float, data: Data) -> None:
         sub = f"{t.label} {t.diff}"
         if t.alarm_start is not None:
             sub += f" · {compressor_hours(data.anomaly, t.alarm_start, now):,.1f}시간째"
+    if rul and rul.fault == f.fault:
+        sub += f" · 잔여 수명 약 {hours_text(rul.rul_h)}"
     score = 0.0 if t is None or t.score is None else max(t.score, 0.0)
     bar = "bad" if f.level == "alarm" else ("warn" if f.level == "watch" else "")
     with st.container(key=f"card_diag_{f.fault}"):
@@ -35,6 +41,87 @@ def _card(f: FaultStatus, now: float, data: Data) -> None:
             f'<div class="ov-bar ov-bar-full ov-bar-{bar}"><i style="width:{min(score, 1):.0%}"></i></div>'
             f'<div class="ov-sub">점수 {"-" if t is None or t.score is None else f"{t.score:.2f}"} / 기준 1</div>'
         )
+
+
+def _trend_points(rows: pd.DataFrame, t: HealthTarget, e: dict, scale: float, horizon_h: float) -> pd.DataFrame:
+    """추정에 쓴 추세 b × (운전 시간 - t0)^p 를 그릴 점들. 지난 구간은 그때의 운전 시간으로, 앞으로는
+    최근 가동률로 달력 시간에 놓는다. 앞으로는 horizon_h(컴프레서 기준)까지만 그린다."""
+    t0, p, b = e["t0"], e["p"], e["b"]
+    if not all(np.isfinite([t0, p, b])) or b <= 0 or t.threshold is None:
+        return pd.DataFrame(columns=["ts", "value"])
+    past = rows[rows["run_h"] >= t0]
+    run_now, util = e["run_h"], e["util"]
+    cross = t0 + (t.threshold / b) ** (1 / p)
+    end = min(cross, run_now + horizon_h * util)
+    future = np.linspace(run_now, max(end, run_now), 40)
+    run = np.concatenate([past["run_h"].to_numpy(), future])
+    ts = np.concatenate([past["ts"].to_numpy(), e["ts"] + (future - run_now) / util * 3600 / scale])
+    return pd.DataFrame({"ts": ts, "value": b * np.clip(run - t0, 0, None) ** p * t.factor})
+
+
+def _health_chart(rows: pd.DataFrame, t: HealthTarget, e: dict | None, scale: float):
+    df = rows.assign(time=local_time(rows["ts"]), value=rows["value"] * t.factor)
+    x = alt.X("time:T", title=None, axis=alt.Axis(format="%m/%d %H:%M", grid=False, tickCount=6))
+    unit = f" ({t.unit})" if t.unit else ""
+    layers = [alt.Chart(df).mark_line(strokeWidth=2, color=BLUE).encode(
+        x=x, y=alt.Y("value:Q", title=f"{t.label}{unit}"),
+        tooltip=[alt.Tooltip("time:T", title="시각", format="%m/%d %H:%M"),
+                 alt.Tooltip("value:Q", title=t.label, format=".3g")],
+    )]
+    if t.threshold is not None:
+        layers.insert(0, alt.Chart(pd.DataFrame({"y": [t.threshold * t.factor]})).mark_rule(
+            color=RED, strokeDash=[6, 4]).encode(y="y:Q"))
+    if e is not None and e["target"] == t.name:
+        span_h = (df["ts"].max() - df["ts"].min()) * scale / 3600 if len(df) > 1 else 24.0
+        trend = _trend_points(rows, t, e, scale, max(span_h, 48.0))
+        if not trend.empty:
+            trend = trend.assign(time=local_time(trend["ts"]))
+            layers.append(alt.Chart(trend).mark_line(strokeWidth=2, color=ORANGE, strokeDash=[4, 3]).encode(
+                x="time:T", y="value:Q"))
+    return finish(alt.layer(*layers), 240)
+
+
+def _rul_section(data: Data, now: float) -> None:
+    results = data.anomaly
+    if not results.rul_model_name:
+        st.caption("RUL 모델이 없어 잔여 수명을 추정하지 않습니다 (config/pdm.yaml의 rul_model).")
+        return
+    st.markdown("**잔여 수명 (RUL)**")
+    status = rul_status(results, data.regmap, now)
+    if status is None:
+        st.caption(
+            "지금 추정 중인 고장이 없습니다. 이상탐지 점수가 관찰 단계(0.7) 이상이 되면 "
+            "건강 지표의 추세를 고장 기준선까지 늘여 잔여 수명을 추정합니다."
+        )
+    else:
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("잔여 수명", hours_text(status.rul_h))
+        c2.metric("예측 구간", f"{status.lo_h:,.0f} ~ {status.hi_h:,.0f} h")
+        c3.metric("예상 시점", f"{datetime.fromtimestamp(status.due_ts):%m/%d %H:%M}")
+        c4.metric("고장", status.name)
+    targets = health_targets(results, data.regmap)
+    shown = [n for n in targets if n in set(results.health["target"])]
+    if not shown:
+        baseline_h = results.rul_cfg.get("baseline_h", 12)
+        st.caption(f"건강 지표는 기록 처음 {baseline_h:g}시간(컴프레서 기준)으로 기계별 0점을 정한 뒤부터 보입니다.")
+        return
+    default = status.target.name if status and status.target.name in shown else shown[0]
+    if st.session_state.get("rul_target_box") not in shown or st.session_state.get("rul_target_auto") != default:
+        st.session_state["rul_target_box"] = default  # 추정 대상이 바뀌면 그 지표를 보여 준다
+        st.session_state["rul_target_auto"] = default
+    name = st.selectbox(
+        "건강 지표", shown, format_func=lambda n: f"{targets[n].label} → {FAULTS.get(targets[n].fault, '')}",
+        key="rul_target_box",
+    )
+    rows = results.health[results.health["target"] == name]
+    step = max(len(rows) // MAX_POINTS, 1)
+    st.altair_chart(_health_chart(rows.iloc[::step], targets[name], status.estimate if status else None,
+                                  results.time_scale), width="stretch")
+    st.caption(
+        "파란 선은 기계별 0점(기록 처음 구간)에서 얼마나 멀어졌는지(부하 운전 10분 평균), 빨간 점선은 고장 기준선, "
+        "주황 점선은 추정에 쓴 추세입니다. 잔여 수명은 컴프레서 기준 시간이며, 운전 시간 추세를 최근 24시간 가동률로 "
+        f"달력 시간으로 바꿨습니다. 기준선은 시뮬레이터 데이터로 정한 임시값입니다 (모델 {results.rul_model_name})."
+    )
 
 
 def _score_chart(scores: pd.DataFrame, alarms: pd.DataFrame, labels: dict, release: float, end: float):
@@ -103,10 +190,12 @@ def render(data: Data) -> None:
         return
     now = float(data.last["ts"])
     statuses = fault_status(results, data.regmap)
+    rul = rul_status(results, data.regmap, now)
     cols = st.columns(len(statuses))
     for col, f in zip(cols, statuses):
         with col:
-            _card(f, now, data)
+            _card(f, now, data, rul)
+    _rul_section(data, now)
 
     if results.scores.empty:
         st.info("아직 판정한 구간이 없습니다. 부하 운전이 10분 이어진 뒤의 10분 구간부터 판정합니다.")

@@ -15,13 +15,12 @@
 | 게이트웨이 | Elektronikon의 측정값을 Modbus TCP로 내보내고 명령을 받는다. 실물에서는 별도 장치인 SMART2NET+가 맡는다 | `simulator/modbus_server.py` |
 | Modbus TCP | 시뮬레이터와 예지보전 시스템을 잇는 통신 방식. 실행 중 데이터는 모두 이 길로만 오간다 | `config/register_map.yaml` |
 | 수집기, 저장소 | 1초마다 측정값을 읽어 SQLite에 쌓는다 | `pdm/collector.py`, `pdm/storage.py` |
-| 탐지기 | 저장된 측정값으로 이상탐지 모델을 돌려 결과를 같은 DB에 쓴다 | `pdm/detector.py`, `pdm/anomaly/` |
+| 탐지기 | 저장된 측정값으로 이상탐지 모델과 RUL 모델을 돌려 결과를 같은 DB에 쓴다 | `pdm/detector.py`, `pdm/anomaly/`, `pdm/rul/` |
 | 대시보드 | 저장된 측정값과 탐지 결과를 보여주고, 운전 ON/OFF와 고장 시험 명령을 보낸다 | `pdm/dashboard.py`, `pdm/views/` |
 
 - **측정값(파란 선):** 대시보드는 컴프레서에서 직접 읽지 않고, 수집기가 저장한 값을 보여준다.
 - **명령(주황·빨간 선):** 저장소를 거치지 않고 Modbus TCP로 바로 보낸다. 고장 시험 명령은 시뮬레이터에만 있는 가상 장치가 받는다.
-- **탐지기:** 저장소의 측정값을 읽어(파란 화살표) 이상을 판정하고, 결과를 같은 저장소에 쓴다(초록 화살표). 대시보드는 저장소에서 결과를 읽는다.
-- **회색 점선:** RUL 모델은 아직 탐지기·대시보드에 연결하지 않았다 (모델과 채점은 있다. [RUL](rul.md) 참고).
+- **탐지기:** 저장소의 측정값을 읽어(파란 화살표) 이상을 판정하고 잔여 수명(RUL)을 추정해, 결과를 같은 저장소에 쓴다(초록 화살표). 대시보드는 저장소에서 결과를 읽는다.
 - **초록 테두리와 점선:** 공장 안의 PC를 확대한 것으로, 설치 위치를 나타내며 통신선이 아니다. 실물에서는 수집기, 저장소, 대시보드를 모두 이 PC에 설치한다고 가정한다. 컴프레서와 리시버 탱크도 같은 공장 안에 있다.
 
 지금은 시뮬레이션이라 컴프레서와 공장은 계산으로 흉내 낸 것이고, 모든 프로그램이 한 PC에서 실행된다. 수집기와 대시보드는 실물 GA에도 쓸 프로그램이다.
@@ -52,7 +51,7 @@ GA 75 VSD+ (Elektronikon) ──> SMART2NET+ ──이더넷, Modbus TCP──> 
 | `variation.yaml` | 개체 간 차이의 흔들림 폭 (`--unit`, 추정치) |
 | `fault_panel.yaml` | 고장 시험용 가상 장치의 주소와 진행 속도 |
 | `simulator.yaml` | 시뮬레이터 주소·포트, 배속, 난수 시드, 개체 번호, 고장 시나리오, 라벨 폴더 |
-| `pdm.yaml` | 수집 대상 주소·포트, 폴링 주기, DB 경로, 이상탐지 모델 파일 |
+| `pdm.yaml` | 수집 대상 주소·포트, 폴링 주기, DB 경로, 이상탐지·RUL 모델 파일 |
 | `batch.yaml` | 학습 데이터 일괄 생성: 개체 범위(학습/시험), 시나리오, 반복 횟수, 종료 조건 |
 | `batch_curves.yaml` | RUL 강건성 시험 데이터: 처음 보는 개체에 진행 곡선을 바꾼 고장 (`docs/rul.md`) |
 | `anomaly.yaml` | 이상탐지 모델: 구간 길이, 판정 대상(신호·방향·고장 종류·평활 시간), 기준값 규칙 |
@@ -62,7 +61,7 @@ GA 75 VSD+ (Elektronikon) ──> SMART2NET+ ──이더넷, Modbus TCP──> 
 
 - `simulator/`: 시나리오·고장 주입기(`faults.py`) → 제어기 → 물리 모델 → 센서 → Modbus TCP 서버, 정답 라벨 로그(`labels.py`), 개체 간 차이(`variation.py`)
 - `pdm/`: 수집기 → SQLite → 집계(`analytics.py`, `history.py`) → 대시보드(`dashboard.py`, `views/`), 운전 명령 전송(`commander.py`), 고장 시험 명령(`fault_test.py`),
-  탐지기(`detector.py`, SQLite → 이상탐지 → SQLite)와 화면용 판정 상태(`diagnosis.py`)
+  탐지기(`detector.py`, SQLite → 이상탐지·RUL → SQLite)와 화면용 판정 상태·잔여 수명(`diagnosis.py`)
 - `launcher.py`: 위 프로세스들을 한 번에 실행
 - `pdm/anomaly/`: 이상탐지 모델. 구간 평균(`features.py`), 정상 거동 모델의 학습·판정·저장(`model.py`). 정답은 모른다.
 - `pdm/rul/`: RUL 모델. 건강 지표, 추세 맞춤, 기준선까지 외삽(`model.py`). 정답은 모른다.

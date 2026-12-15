@@ -136,3 +136,70 @@ def test_missing_signal_and_empty_db(tmp_path, model_file):
     assert set(res.scores["target"]) == {"fad"}  # 진동 신호가 없으면 그 대상은 건너뛴다
     storage.close()
     detector.close()
+
+
+# --- RUL -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("scale", [1, 60])
+def test_rul_incremental_equals_batch(tmp_path, scale):
+    """탐지기가 조금씩 계산한 RUL이 RUL 모델로 한 번에 계산한 것(scoring.predict_rul 경로)과 같다."""
+    from pdm.rul.model import RulModel
+    from tests.test_rul import frame as wear_frame, nbm, rul_cfg
+
+    anomaly_file, rul_file = tmp_path / "a.json", tmp_path / "r.json"
+    nbm().save(anomaly_file)
+    RulModel(rul_cfg(), nbm()).save(rul_file)
+    c = wear_frame(40, wear_from_h=15)
+    c.loc[(c.ts >= 25 * 3600) & (c.ts < 28 * 3600), "state"] = 4  # 3시간 슬립: 운전 시간·가동률이 달력 시간과 달라진다
+    c = c.iloc[::scale].reset_index(drop=True)
+    c["ts"] += T0 * scale  # 컴프레서 시간
+    signals = [s for s in c.columns if s != "ts"]
+    db = tmp_path / "m.sqlite"
+    storage = Storage(db, signals, scale)
+    detector = None
+    for idx in np.array_split(np.arange(len(c)), 23):
+        part = c.iloc[idx]
+        storage.write_many([(row.ts / scale, {s: getattr(row, s) for s in signals}) for row in part.itertuples()])
+        detector = detector or Detector(db, anomaly_file, scale, rul_file)
+        detector.step()
+    res = read_results(db)
+    assert res.rul_model_name == "r" and {t["name"] for t in res.rul_targets} == {"oil_pressure", "fad", "vibration"}
+
+    until = float(detector._state("rul_until"))
+    want = [e for e in RulModel.load(rul_file).estimate(c) if e.ts <= until]
+    got = res.estimates
+    assert any(e.rul_h is not None for e in want), "추정이 나와야 비교가 의미 있다"
+    np.testing.assert_allclose(got["ts"].to_numpy() * scale, [e.ts for e in want])
+    for col in ("rul_h", "lo_h", "hi_h", "run_h", "util"):
+        np.testing.assert_allclose(got[col].to_numpy(), [np.nan if getattr(e, col) is None else getattr(e, col)
+                                                         for e in want], rtol=1e-9, err_msg=col)
+    assert list(got["target"]) == [e.target for e in want]
+    assert {"oil_pressure"} <= set(res.health["target"])
+    # 슬립 3시간은 운전 시간에 들어가지 않는다
+    assert res.health["run_h"].max() == pytest.approx((until - T0 * scale) / 3600 - 3, abs=0.2)
+    now = float(got["ts"].iloc[-1]) + 3600 / scale  # 컴프레서 1시간 뒤
+    shown = res.rul(now)
+    if shown is not None:
+        assert shown["rul_h"] == pytest.approx(max(got["rul_h"].iloc[-1] - 1, 0))
+    storage.close()
+    detector.close()
+
+
+def test_rul_off_when_models_differ(tmp_path, model_file):
+    from pdm.rul.model import RulModel
+    from tests.test_rul import nbm, rul_cfg
+
+    rul_file = tmp_path / "r.json"
+    RulModel(rul_cfg(), nbm()).save(rul_file)  # 탐지기 모델(model_file)과 다른 이상탐지 모델
+    db = tmp_path / "m.sqlite"
+    storage = write(db, 1)
+    feed(storage, measurements(1))
+    detector = Detector(db, model_file, 1, rul_file)
+    assert detector.rul is None
+    detector.step()
+    res = read_results(db)
+    assert res.rul_model_name == "" and res.estimates.empty and res.rul(0) is None
+    assert Detector(db, model_file, 1, tmp_path / "없음.json").rul is None
+    storage.close()
+    detector.close()

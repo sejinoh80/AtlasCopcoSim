@@ -33,7 +33,15 @@ BUNDLED_DIR = ROOT / "models"
 
 
 def anomaly_path(name: str) -> Path:
-    """이상탐지 모델 파일: data/models/<이름>.json, 없으면 저장소의 models/<이름>.json."""
+    """이상탐지 모델 파일: data/models/<이름>.json, 없으면 저장소의 models/<이름>.json.
+
+    .json으로 끝나면 저장소 기준 경로로 본다 (예: models/nbm_v2.json. 탐지기와 같은 파일로 학습할 때).
+    """
+    if name.endswith(".json"):
+        path = ROOT / name
+        if not path.exists():
+            raise SystemExit(f"이상탐지 모델 파일이 없습니다: {path}")
+        return path
     for d in (MODEL_DIR, BUNDLED_DIR):
         if (d / f"{name}.json").exists():
             return d / f"{name}.json"
@@ -121,7 +129,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args()
     anomaly = NormalBehaviorModel.load(anomaly_path(args.anomaly))
-    anomaly.info["name"] = args.anomaly
+    anomaly.info["name"] = Path(args.anomaly).stem
     model = train(BATCH_DIR / args.batch, load_yaml(args.config), anomaly, args.workers)
     path = MODEL_DIR / f"{args.name}.json"
     model.save(path)

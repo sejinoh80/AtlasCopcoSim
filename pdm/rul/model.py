@@ -49,18 +49,6 @@ class RulTarget:
 
 
 @dataclass(frozen=True)
-class Estimate:
-    """시각 ts의 추정. rul_h가 None이면 추정을 거둔 것이다. 시간은 컴프레서 기준 달력 시간 [h]."""
-
-    ts: float
-    rul_h: float | None = None
-    lo_h: float | None = None
-    hi_h: float | None = None
-    fault: str = ""
-    target: str = ""
-
-
-@dataclass(frozen=True)
 class Trend:
     t0: float  # 열화가 시작된 운전 시간 [h]
     p: float
@@ -76,6 +64,24 @@ class Trend:
         if level <= 0:
             return self.t0
         return self.t0 + (level / b) ** (1 / self.p) if b > 0 else math.inf
+
+
+@dataclass(frozen=True)
+class Estimate:
+    """시각 ts의 추정. rul_h가 None이면 추정을 거둔 것이다. 시간은 컴프레서 기준 달력 시간 [h].
+
+    run_h(그때까지의 운전 시간), util(달력 시간 환산에 쓴 가동률), trend(맞춘 추세)는 화면에 추세선을 그릴 때 쓴다.
+    """
+
+    ts: float
+    rul_h: float | None = None
+    lo_h: float | None = None
+    hi_h: float | None = None
+    fault: str = ""
+    target: str = ""
+    run_h: float | None = None
+    util: float | None = None
+    trend: Trend | None = None
 
 
 def fit_trend(t: np.ndarray, y: np.ndarray, w: np.ndarray, powers, n_grid: int, min_points: int) -> Trend | None:
@@ -177,6 +183,15 @@ class RulModel:
             return None
         return hi[hi.index < end].median().fillna(0.0)
 
+    def corrected_health(self, win: pd.DataFrame, start_ts: float) -> pd.DataFrame | None:
+        """기준선이 있는 대상의 0점 보정한 건강 지표 (화면 표시용). 0점을 아직 못 정했으면 None."""
+        names = [t.name for t in self.usable() if t.threshold is not None]
+        hi = self.health(win)
+        base = self.baseline(hi, start_ts) if names else None
+        if base is None:
+            return None
+        return hi[names] - base[names]
+
     # ---- 추정 ----
     def estimate(self, df: pd.DataFrame) -> list[Estimate]:
         """측정값(한 대의 시계열) → 추정 목록. 추정이 바뀔 때마다(10분 구간마다) 한 줄."""
@@ -184,27 +199,34 @@ class RulModel:
             return []
         win = self.anomaly.windows(df)
         clock_ts, clock_h = run_clock(df, self.cfg["running_states"])
-        return self.estimate_windows(win, clock_ts, clock_h, float(df["ts"].iloc[0]))
+        return self.estimate_windows(win, lambda t: clock_at(t, clock_ts, clock_h), float(df["ts"].iloc[0]))
 
-    def estimate_windows(self, win: pd.DataFrame, clock_ts: np.ndarray, clock_h: np.ndarray,
-                         start_ts: float) -> list[Estimate]:
+    def estimate_windows(self, win: pd.DataFrame, run_h_at, start_ts: float,
+                         since: float = -math.inf, showing: bool = False) -> list[Estimate]:
+        """구간 평균 → 추정 목록.
+
+        run_h_at(t): 시각 t(배열 가능)까지의 운전 시간 [h]. start_ts: 기록 처음 시각.
+        since 이후 구간의 추정만 낸다 (탐지기가 이어서 계산할 때). 그 앞 구간은 켜짐 상태만 따라가며,
+        showing은 since 시점에 추정을 내고 있었는지다. 결과는 처음부터 한 번에 계산한 것과 같다.
+        """
         targets = [t for t in self.usable() if t.threshold is not None]
         if win.empty or not targets:
             return []
         hi = self.health(win)
         act = self.activation(self.anomaly.score_windows(win))
         ts = win.index.to_numpy(dtype=float)
-        run_h = clock_at(ts, clock_ts, clock_h)
+        run_h = np.asarray(run_h_at(ts), dtype=float)
         base_end = start_ts + self.cfg["baseline_h"] * 3600
         base = None
         on = {t.name: False for t in targets}
         level, release = self.cfg["activate"], self.cfg["activate"] * self.cfg["release"]
         out: list[Estimate] = []
-        showing = False
         for i, now_ts in enumerate(ts):
             for t in targets:
                 s = act[t.name].iat[i]
                 on[t.name] = s >= level if not on[t.name] else s >= release
+            if now_ts <= since:
+                continue
             if base is None:
                 if now_ts < base_end:
                     continue
@@ -220,16 +242,16 @@ class RulModel:
                     out.append(Estimate(float(now_ts)))
                     showing = False
                 continue
-            util = self._utilization(now_ts, clock_ts, clock_h)
+            util = self._utilization(now_ts, run_h_at, start_ts)
             cap = self.cfg["max_rul_h"]
-            rul, lo, hi_, t = best
+            rul, lo, hi_, trend, t = best
             out.append(Estimate(float(now_ts), float(min(rul / util, cap)), float(min(lo / util, cap)),
-                                float(min(hi_ / util, cap)), t.fault, t.name))
+                                float(min(hi_ / util, cap)), t.fault, t.name, float(run_h[i]), util, trend))
             showing = True
         return out
 
     def _target_rul(self, t: RulTarget, hi: pd.DataFrame, base: float, run_h: np.ndarray):
-        """(RUL, 구간 아래, 구간 위) 운전 시간 [h]. 추세를 맞출 수 없으면 None."""
+        """(RUL, 구간 아래, 구간 위, 추세) 운전 시간 [h]. 추세를 맞출 수 없으면 None."""
         y = hi[t.name].to_numpy() - base
         w = hi[f"{t.name}_w"].to_numpy()
         ok = np.isfinite(y)
@@ -243,15 +265,15 @@ class RulModel:
         rul = trend.crossing(t.threshold) - now
         lo = trend.crossing(t.threshold * (1 - spread), trend.b + dz) - now
         hi_ = trend.crossing(t.threshold * (1 + spread), trend.b - dz) - now
-        return max(rul, 0.0), max(lo, 0.0), max(hi_, 0.0)
+        return max(rul, 0.0), max(lo, 0.0), max(hi_, 0.0), trend
 
-    def _utilization(self, now_ts: float, clock_ts: np.ndarray, clock_h: np.ndarray) -> float:
+    def _utilization(self, now_ts: float, run_h_at, start_ts: float) -> float:
         """최근 utilization_h 동안 모터가 돈 비율. 기록이 1시간도 안 되면 1."""
-        start = max(now_ts - self.cfg["utilization_h"] * 3600, clock_ts[0])
+        start = max(now_ts - self.cfg["utilization_h"] * 3600, start_ts)
         span_h = (now_ts - start) / 3600
         if span_h < 1:
             return 1.0
-        ran = float(clock_at(now_ts, clock_ts, clock_h) - clock_at(start, clock_ts, clock_h))
+        ran = float(run_h_at(now_ts) - run_h_at(start))
         return max(ran / span_h, 0.05)
 
     # ---- 저장 ----

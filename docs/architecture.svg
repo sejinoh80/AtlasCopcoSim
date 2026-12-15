@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1096" font-size="16" fill="#f2f6f8"
      font-family="'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif">
   <title>AtlasCopcoSim 아키텍처</title>
-  <desc>시뮬레이터가 GA 75 VSD+와 그 컨트롤러 Elektronikon을 흉내 내고, 예지보전 시스템의 수집기와 대시보드가 게이트웨이를 거쳐 Modbus TCP로 연결된다. 탐지기는 저장소의 측정값으로 이상을 판정해 결과를 저장소에 쓰고, RUL 모델은 예정이다. 실물에서는 SMART2NET+가 게이트웨이를 맡는다. 예지보전 시스템은 공장 안의 PC에 설치된다고 가정하며, 지금은 모두 한 PC에서 실행한다.</desc>
+  <desc>시뮬레이터가 GA 75 VSD+와 그 컨트롤러 Elektronikon을 흉내 내고, 예지보전 시스템의 수집기와 대시보드가 게이트웨이를 거쳐 Modbus TCP로 연결된다. 탐지기는 저장소의 측정값으로 이상을 판정하고 잔여 수명(RUL)을 추정해 결과를 저장소에 쓴다. 실물에서는 SMART2NET+가 게이트웨이를 맡는다. 예지보전 시스템은 공장 안의 PC에 설치된다고 가정하며, 지금은 모두 한 PC에서 실행한다.</desc>
   <defs>
     <marker id="blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#4db5f5"/></marker>
     <marker id="orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="#f6a04d"/></marker>
@@ -209,11 +209,7 @@
   <path d="M366 810 V792" stroke="#5bd98a" stroke-width="2.5" marker-end="url(#green)"/>
   <rect x="274" y="814" width="150" height="50" rx="6" fill="#22323f" stroke="#5d7585"/>
   <text x="349" y="836" text-anchor="middle" font-size="16" font-weight="700">탐지기</text>
-  <text x="349" y="855" text-anchor="middle" font-size="13" fill="#a9bac5">이상탐지 모델</text>
-
-  <!-- 예정 -->
-  <rect x="436" y="814" width="128" height="50" rx="6" fill="none" stroke="#a9bac5" stroke-width="2" stroke-dasharray="7 6"/>
-  <text x="500" y="844" text-anchor="middle" font-size="15" fill="#c9d5dc">RUL 모델 (예정)</text>
+  <text x="349" y="855" text-anchor="middle" font-size="13" fill="#a9bac5">이상탐지 · RUL 모델</text>
 
   <!-- 대시보드 -->
   <rect x="580" y="696" width="380" height="166" rx="8" fill="#0f1820" stroke="#5d7585" stroke-width="2"/>

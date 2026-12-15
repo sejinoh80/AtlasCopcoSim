@@ -21,7 +21,7 @@
 GA 75 VSD+ 기준의 컴프레서 시뮬레이터와 예지보전(PdM) 파이프라인이다. 시뮬레이터와 예지보전 시스템은 Modbus TCP로만 연결되므로,
 나중에 시뮬레이터 자리에 실물 GA를 연결해도 예지보전 쪽 코드를 그대로 쓰는 것이 목표다.
 
-정상 운전, 고장 주입, GA 75 VSD+ 보정, 이상탐지 모델과 대시보드 표시까지 구현되어 있다. RUL 모델은 1차 모델과 채점까지 만들었고, 탐지기·대시보드에는 아직 연결하지 않았다.
+정상 운전, 고장 주입, GA 75 VSD+ 보정, 이상탐지·RUL(잔여 수명) 모델과 대시보드 표시까지 구현되어 있다. RUL은 1차 모델이며 진행 곡선 강건성 시험에서 약점이 확인됐다([RUL](docs/rul.md)).
 단계별 현황은 [CLAUDE.md](CLAUDE.md)의 "진행 상황" 참고.
 
 ## 문서
@@ -66,7 +66,7 @@ Linux, WSL(Windows), macOS에서 쓴다. Windows에서는 WSL의 Ubuntu 터미�
    uv run pytest
    ```
 
-- 이상탐지 모델(`models/nbm_v2.json`)은 저장소에 들어 있어 바로 쓸 수 있다. 학습 데이터(`data/`)는 저장소에 없으며,
+- 이상탐지·RUL 모델(`models/nbm_v2.json`, `models/rul_v1.json`)은 저장소에 들어 있어 바로 쓸 수 있다. 학습 데이터(`data/`)는 저장소에 없으며,
   모델을 다시 학습하거나 채점할 때만 만든다 ([학습 데이터, 채점, 이상탐지](docs/anomaly.md) 참고).
 - 나중에 코드를 새로 받으면(`git pull`) `uv sync`를 한 번 더 실행해 패키지를 맞춘다.
 
@@ -109,7 +109,7 @@ data/labels/20261213_181932_cooler.json     # 실행 조건: 시드, 개체 번�
 ```bash
 uv run python -m simulator.main --speed 60     # GA VSD 시뮬레이터
 uv run python -m pdm.collector                 # 1초 폴링 → data/ga.sqlite (--database로 변경)
-uv run python -m pdm.detector                  # 이상탐지 → 같은 DB의 anomaly_* 표 (--database, --time-scale)
+uv run python -m pdm.detector                  # 이상탐지·RUL → 같은 DB의 anomaly_*·rul_* 표 (--database, --time-scale)
 uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 ```
 

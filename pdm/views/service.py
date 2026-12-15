@@ -1,9 +1,11 @@
-"""정비: 운전 시간 기준 정비 항목의 상태."""
+"""정비: 운전 시간 기준 정비 항목의 상태와, 예지보전 모델이 추정한 잔여 수명."""
 
+from datetime import datetime
 from html import escape
 
 import streamlit as st
 
+from pdm.diagnosis import hours_text, rul_status
 from pdm.ui import Data, badge
 
 STATUS = {"future": ("정비 예정", "good"), "due": ("정비 도래", "warn"), "overdue": ("정비 초과", "bad")}
@@ -36,3 +38,19 @@ def render(data: Data) -> None:
         f"현재 운전 시간 {data.last['running_hours']:,.0f} h 기준입니다. 주기와 마지막 정비 시점은 "
         "config/pdm.yaml의 임시값이며, 정비한 뒤에는 last_h를 고쳐야 합니다."
     )
+
+    st.markdown("**상태 기반 예측 (잔여 수명)**")
+    rul = rul_status(data.anomaly, data.regmap, float(data.last["ts"]))
+    if data.anomaly is None or not data.anomaly.rul_model_name:
+        st.caption("탐지기나 RUL 모델이 없어 잔여 수명을 추정하지 않습니다.")
+    elif rul is None:
+        st.caption("지금 잔여 수명을 추정 중인 고장이 없습니다. 이상 징후가 보이면 여기와 진단 화면에 나타납니다.")
+    else:
+        st.html(
+            '<table class="ov-table"><thead><tr><th>고장</th><th>근거</th><th>잔여 수명</th><th>예측 구간</th>'
+            "<th>예상 시점</th></tr></thead><tbody>"
+            f"<tr><td><b>{escape(rul.name)}</b></td><td>{escape(rul.target.label)}</td>"
+            f"<td>{badge(hours_text(rul.rul_h), 'warn')}</td><td>{rul.lo_h:,.0f} ~ {rul.hi_h:,.0f} h</td>"
+            f"<td>{datetime.fromtimestamp(rul.due_ts):%m/%d %H:%M}</td></tr></tbody></table>"
+        )
+        st.caption("잔여 수명은 컴프레서 기준 시간입니다. 추세와 근거는 진단 화면에서 볼 수 있습니다.")

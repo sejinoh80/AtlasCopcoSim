@@ -4,6 +4,7 @@ import json
 import math
 
 import pandas as pd
+import pytest
 
 from common.register_map import RegisterMap
 from pdm.detector import Results
@@ -87,3 +88,72 @@ def test_alarm_table():
     assert list(table["끝"])[0] == "진행 중"  # 최근 것이 위
     assert list(table["추정 고장"]) == ["쿨러 오염", "베어링 열화"]
     assert list(table["지속 (h)"]) == [0.5, 1.0]
+
+
+# --- 잔여 수명 (RUL) ----------------------------------------------------------
+
+RUL_TARGETS = [
+    {"name": "fad", "anomaly": "fad", "signal": "fad", "fault": "air_filter", "hi": "relative", "threshold": 0.12},
+    {"name": "vibration", "anomaly": "vibration", "signal": "vibration", "fault": "bearing", "hi": "speed",
+     "threshold": 5.0},
+]
+
+
+def with_rul(r: Results, estimates: list[tuple], scale: float = 1.0) -> Results:
+    from pdm.detector import ESTIMATE_COLUMNS
+
+    r.state |= {"rul_model_name": "rul", "rul_targets": json.dumps(RUL_TARGETS), "time_scale": repr(scale)}
+    r.estimates = pd.DataFrame(estimates, columns=list(ESTIMATE_COLUMNS)).astype(
+        {c: float for c in ESTIMATE_COLUMNS if c not in ("fault", "target")})
+    return r
+
+
+def test_rul_status_ages_and_withdraws():
+    from pdm.diagnosis import health_targets, hours_text, rul_status
+
+    est = (3600.0, 30.0, 20.0, 40.0, "bearing", "vibration", 50.0, 0.8, 10.0, 2.0, 0.01)
+    r = with_rul(results([(3600, "vibration", 3.0, 1.0, 2.0)]), [est], scale=60)
+    s = rul_status(r, REGMAP, 3600 + 60 * 5)  # 실제 5분 = 컴프레서 5시간 뒤
+    assert (s.fault, s.name, s.rul_h, s.lo_h, s.hi_h) == ("bearing", "베어링 열화", 25.0, 15.0, 35.0)
+    assert s.due_ts == 3600 + 300 + 25 * 60
+    assert rul_status(r, REGMAP, 3600 + 60 * 100).rul_h == 0  # 0 아래로는 안 내려간다
+    t = health_targets(r, REGMAP)
+    assert (t["fad"].label, t["fad"].unit, t["fad"].factor) == ("토출량(FAD) 감소", "%", 100)
+    assert t["vibration"].label == "진동 상승 (최대 회전수 환산)" and t["vibration"].unit == "mm/s"
+    assert (hours_text(0), hours_text(3.25), hours_text(30), hours_text(72)) == (
+        "0 h (기준선 도달)", "3.2 h", "30 h", "72 h (약 3일)")
+
+    withdrawn = with_rul(results([]), [est, (7200.0, *[None] * 10)])
+    assert rul_status(withdrawn, REGMAP, 7200) is None
+    off = results([])  # RUL 모델 없이 탐지만 한 DB
+    assert rul_status(off, REGMAP, 0) is None and notices(off, REGMAP, 0) == []
+
+
+def test_rul_notices():
+    est = (900.0, 30.0, 20.0, 40.0, "bearing", "vibration", 50.0, 1.0, 10.0, 2.0, 0.01)
+    alarmed = with_rul(results([(900, "vibration", 3.0, 1.0, 2.0)], [(600, math.nan, "bearing", "vibration")]), [est])
+    (kind, title, text), = notices(alarmed, REGMAP, 900)
+    assert kind == "bad" and title == "이상 징후: 베어링 열화 의심" and text.endswith("잔여 수명 약 30 h")
+    # 알람 전(관찰 단계)이라도 추정 중이면 따로 알린다
+    watch = with_rul(results([(900, "fad", 9.0, 10.0, 0.8)]), [(*est[:4], "air_filter", "fad", *est[6:])])
+    assert notices(watch, REGMAP, 900) == [
+        ("warn", "잔여 수명 추정: 에어 필터 막힘", "약 30 h 남음 (구간 20~40 h), 토출량(FAD) 감소 추세")]
+
+
+def test_trend_points_end_at_threshold():
+    from pdm.diagnosis import health_targets, rul_status
+    from pdm.views.diagnosis import _trend_points
+
+    # 추세 0.01 × (운전 시간 - 10)^2, 지금 운전 40 h(지표 9), 기준선 25 → 운전 60 h에 닿는다
+    targets = [dict(RUL_TARGETS[1], threshold=25.0)]
+    est = (3600.0 * 40, 10.0, 5.0, 15.0, "bearing", "vibration", 40.0, 0.5, 10.0, 2.0, 0.01)
+    r = with_rul(results([(3600.0 * 40, "vibration", 3.0, 1.0, 2.0)]), [est])
+    r.state["rul_targets"] = json.dumps(targets)
+    rows = pd.DataFrame({"ts": [3600.0 * 20, 3600.0 * 40], "target": "vibration", "value": [0.0, 9.0],
+                         "run_h": [10.0, 40.0]})
+    s = rul_status(r, REGMAP, 3600.0 * 40)
+    tp = _trend_points(rows, health_targets(r, REGMAP)["vibration"], s.estimate, 1.0, 1000)
+    assert tp["value"].iloc[0] == 0 and tp["value"].iloc[1] == pytest.approx(9.0)
+    assert tp["value"].iloc[-1] == pytest.approx(25.0)  # 기준선에서 끝난다
+    # 남은 운전 20 h를 가동률 0.5로 → 달력 40 h 뒤
+    assert tp["ts"].iloc[-1] == pytest.approx(3600.0 * 80)
