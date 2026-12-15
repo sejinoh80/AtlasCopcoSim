@@ -14,15 +14,49 @@ GA VSD 컴프레서 시뮬레이터(GA 75 VSD+ 기준)와 예지보전(PdM) 파�
 | [고장 주입](docs/faults.md) | 고장 시험 화면, `--faults` 시나리오, 정답 라벨, 여러 대의 가짜 GA(`--unit`) |
 | [학습 데이터, 채점, 이상탐지](docs/anomaly.md) | 학습 데이터 일괄 생성, 채점 지표, 정상 거동 모델, 실시간 탐지기 |
 
-## 설치와 실행
+## 설치
+
+Linux, WSL(Windows), macOS에서 쓴다. Windows에서는 WSL의 Ubuntu 터미널에서 아래를 그대로 실행한다.
+필요한 것은 git과 [uv](https://docs.astral.sh/uv/)뿐이다. Python 3.12와 패키지는 uv가 프로젝트 폴더 안(`.venv/`)에 설치하므로
+따로 설치하지 않아도 되고, PC에 있는 다른 Python에 영향을 주지 않는다.
+
+1. uv 설치 (처음 한 번). 설치 후 터미널을 다시 열어 `uv --version`이 나오는지 확인한다.
+
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+2. 저장소 받기
+
+   ```bash
+   git clone https://github.com/sejinoh80/AtlasCopcoSim.git
+   cd AtlasCopcoSim
+   ```
+
+3. Python과 패키지 설치. `uv.lock`에 적힌 버전 그대로 설치한다.
+
+   ```bash
+   uv sync
+   ```
+
+4. 확인 (1분 안팎). 모두 `passed`면 설치가 끝난 것이다.
+
+   ```bash
+   uv run pytest
+   ```
+
+- 이상탐지 모델(`models/nbm_v2.json`)은 저장소에 들어 있어 바로 쓸 수 있다. 학습 데이터(`data/`)는 저장소에 없으며,
+  모델을 다시 학습하거나 채점할 때만 만든다 ([학습 데이터, 채점, 이상탐지](docs/anomaly.md) 참고).
+- 나중에 코드를 새로 받으면(`git pull`) `uv sync`를 한 번 더 실행해 패키지를 맞춘다.
+
+## 실행
 
 ```bash
-uv sync                                  # 최초 1회 (Python 환경과 패키지 설치, uv 필요)
 uv run python -m launcher --speed 60     # 시뮬레이터 + 수집기 + 탐지기 + 대시보드 (x60: 하루가 24분)
 ```
 
 대시보드는 http://localhost:8501 에서 연다. Ctrl+C 한 번으로 모두 끝나며, 하나가 멈추면 나머지도 함께 종료된다.
-로그는 `[시뮬레이터]`, `[수집기]`, `[탐지기]`, `[대시보드]`로 구분된다. Linux·WSL·macOS용이다.
+로그는 `[시뮬레이터]`, `[수집기]`, `[탐지기]`, `[대시보드]`로 구분된다.
 탐지기는 `config/pdm.yaml`의 `anomaly_model` 파일(기본 `models/nbm_v2.json`)이 있을 때만 뜬다.
 
 | 옵션 | 내용 |
@@ -61,4 +95,3 @@ uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 제목 옆의 ON/OFF 버튼은 컴프레서만 기동·정지한다. 정지 중에도 시뮬레이터와 로깅은 계속된다.
 `config/pdm.yaml`의 `allow_control`로 켜고 끄며, **실물 GA에 연결할 때는 `allow_control`과 `allow_fault_test`를 반드시 `false`로 둔다.**
 
-테스트: `uv run pytest`
