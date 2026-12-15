@@ -175,7 +175,7 @@ uv run python -m launcher --speed 60 --unit 3 --faults cooler --seed 11
 
 ```bash
 uv run python -m datagen.batch --dry-run     # 실행 목록과 디스크 사용량(상한)만 확인
-uv run python -m datagen.batch               # config/batch.yaml대로 생성 → data/batches/v1/
+uv run python -m datagen.batch               # config/batch.yaml대로 생성 → data/batches/v0/
 uv run python -m datagen.batch --workers 2   # 동시에 돌릴 실행 수 (생략하면 CPU 코어 수)
 ```
 
@@ -184,10 +184,10 @@ uv run python -m datagen.batch --workers 2   # 동시에 돌릴 실행 수 (생�
 24시간 뒤, 온도 알람으로 정지하고 1시간 뒤, 고장 없는 시나리오는 168시간 뒤 중 먼저 오는 때 끝난다.
 
 ```
-data/batches/v1/runs/run0001.sqlite       # 측정값 (1초 간격). 파일 이름에 정답을 넣지 않는다
-data/batches/v1/labels/run0001_normal.*   # 정답 라벨 CSV와 실행 조건 JSON (위 "고장 주입"과 같은 형식)
-data/batches/v1/manifest.csv              # 실행 목록: 학습/시험 구분, 개체, 시나리오, 시드, 끝난 이유, 길이
-data/batches/v1/sources.json              # 만들 때 쓴 설정 전체
+data/batches/v0/runs/run0001.sqlite       # 측정값 (1초 간격). 파일 이름에 정답을 넣지 않는다
+data/batches/v0/labels/run0001_normal.*   # 정답 라벨 CSV와 실행 조건 JSON (위 "고장 주입"과 같은 형식)
+data/batches/v0/manifest.csv              # 실행 목록: 학습/시험 구분, 개체, 시나리오, 시드, 끝난 이유, 길이
+data/batches/v0/sources.json              # 만들 때 쓴 설정 전체
 ```
 
 - 측정값은 레지스터 맵으로 인코딩한 뒤 수집기와 같은 함수(`pdm.collector.to_record`)로 되돌린다. Modbus를 거쳐
@@ -205,15 +205,15 @@ data/batches/v1/sources.json              # 만들 때 쓴 설정 전체
 이상탐지 모델의 알람을 정답과 맞춰 조기 탐지와 오탐을 잰다. 일괄 생성 데이터(`data/batches/`)가 대상이다.
 
 ```bash
-uv run python -m scoring.baseline --batch v1 --name controller   # 기준선 알람 (controller, none, always)
-uv run python -m scoring.score --batch v1 --detections controller   # 시험용 개체로 채점 (--split train|all)
+uv run python -m scoring.baseline --batch v0 --name controller   # 기준선 알람 (controller, none, always)
+uv run python -m scoring.score --batch v0 --detections controller   # 시험용 개체로 채점 (--split train|all)
 ```
 
 모델은 실행마다 알람 구간을 CSV로 낸다. 측정 DB만 읽어야 하며, 시각 t의 알람은 t까지의 데이터로만 판단한다.
 
 ```
-data/detections/v1/<모델>/run0001.csv     # start_ts,end_ts,fault (end_ts가 비면 끝까지, fault는 선택)
-data/scores/v1/<모델>_test/report.md      # 결과 요약. summary.csv(시나리오별), runs.csv(실행별)도 함께
+data/detections/v0/<모델>/run0001.csv     # start_ts,end_ts,fault (end_ts가 비면 끝까지, fault는 선택)
+data/scores/v0/<모델>_test/report.md      # 결과 요약. summary.csv(시나리오별), runs.csv(실행별)도 함께
 ```
 
 | 용어·지표 | 정의 |
