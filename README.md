@@ -5,7 +5,7 @@
   </a>
 </p>
 
-<h3 align="center">AtlasCopcoSim: GA VSD 컴프레서 시뮬레이터와 예지보전 파이프라인</h3>
+<h3 align="center">AtlasCopcoSim: GA VSD 컴프레서 시뮬레이터</h3>
 
 <p align="center">
 | <a href="docs/dashboard.md"><b>대시보드</b></a>
