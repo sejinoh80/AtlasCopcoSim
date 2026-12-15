@@ -150,7 +150,7 @@ AtlasCopcoSim/
   scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py), 이상탐지 학습·적용 (train_anomaly.py, detect.py). 정답을 읽는 유일한 곳. 탐지 모델은 alarms.py만 쓴다
   models/          # 기본 이상탐지 모델 (nbm_v2.json, git에 포함. config/pdm.yaml의 anomaly_model)
   tests/
-  docs/            # README용 그림 (architecture.svg)
+  docs/            # 상세 문서(dashboard, architecture, faults, anomaly .md)와 그림(architecture.svg, screenshots/). README에는 소개·설치·실행만 둔다
   data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), models/(학습한 이상탐지 모델), detections/(모델 알람), scores/(채점 결과)
 ```
 
