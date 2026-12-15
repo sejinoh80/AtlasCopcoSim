@@ -40,6 +40,9 @@ uv run python -m launcher --speed 60 --faults cooler
 | 진행 곡선 | 1~1.5 (베어링 2~4, 오일 1~2) | 클수록 처음엔 느리다가 막판에 빨라진다 |
 | 영향 크기 | 0.8~1.2배 | 100%일 때의 영향. 쿨러는 끝까지 진행하면 한낮 피크에 경고나 과열 정지가 날 수 있다 |
 
+진행 곡선의 모양은 `curve`로 바꿀 수 있다. 기본 `power`(위 지수 곡선) 말고 `s_curve`(S자)와 `two_rate`(어느 시점부터 몇 배 빨라짐)가 있으며,
+RUL 모델이 곡선 모양을 외우지 않았는지 보는 강건성 시험용이다(`*_s_curve`, `*_two_rate` 시나리오, `docs/rul.md`).
+
 ×60이면 끝까지 진행하는 데 실제 시간으로 약 1~3시간이 걸린다(모터가 쉬는 동안은 진행하지 않아 조금 더 걸린다). 범위와 고정값은 `config/faults.yaml`에서 바꾼다. 뽑은 값은 `--seed`로 정해지므로,
 같은 시드면 같은 진행이 되풀이된다.
 
@@ -55,7 +58,8 @@ uv run python -m launcher --speed 60 --faults cooler
 | `seed` | 난수 시드 (`run_start`에만) |
 
 같은 이름의 JSON에는 이 실행의 조건이 남는다: 시나리오, 시드, 개체 번호, 개체마다 뽑은 기계 값(`parameters`, 기준값과 함께)과
-센서 잡음·치우침(`sensors`), 고장마다 뽑은 진행 계획(`faults`: `start_h`, `duration_h`, `exponent`, `scale`).
+센서 잡음·치우침(`sensors`), 고장마다 뽑은 진행 계획(`faults`: `start_h`, `duration_h`, `exponent`, `scale`, `curve`,
+곡선에 따라 `knee`, `ratio`).
 
 학습용과 시험용 데이터는 `--seed`를 서로 다르게 해서 만든다. 시드가 같으면 수요 변동이 똑같아 성능이 실제보다 좋게 나온다.
 처음 보는 기계에서의 성능을 보려면 `--unit`도 나눈다(예: 학습 0~19번, 시험 100~109번).

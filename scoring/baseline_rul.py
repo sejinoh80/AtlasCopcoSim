@@ -1,4 +1,4 @@
-"""RUL 비교 기준선: uv run python -m scoring.baseline_rul --batch v0 --name mean --detections nbm_v2
+"""RUL 비교 기준선: uv run python -m scoring.baseline_rul --batch v0 --name mean --detections nbm_v2 [--train-batch v0]
 
 - mean: 이상탐지 알람이 켜지면 "학습용 데이터에서 알람부터 고장 시점까지 걸린 평균 시간"을 RUL로 낸다.
   알람이 꺼지면 예측을 거둔다. 고장 종류(알람의 fault)별 평균을 쓰고, 학습용 데이터에 그 종류가 없으면 전체 평균.
@@ -6,6 +6,7 @@
 - none: 예측 없음. 채점 규칙이 동작하는지 확인하는 용도
 
 평균 시간은 학습용(train) 개체의 정답으로 정한다(여기 scoring에 두는 이유). 예측할 때는 알람 파일만 읽는다.
+학습용 개체가 없는 시험 전용 데이터셋(v0_curves 등)은 --train-batch로 다른 데이터셋의 학습용 개체에서 정한다.
 결과: data/predictions/<데이터셋>/<이름>/<run_id>.csv (scoring.predictions 형식) → scoring.score_rul로 채점
 """
 
@@ -60,13 +61,18 @@ def predict_mean(alarms: list[Alarm], table: dict[str, dict[str, float]]) -> lis
     return preds
 
 
-def run(batch_dir: Path, detection_dir: Path | None, out_dir: Path, kind: str) -> int:
+def run(
+    batch_dir: Path, detection_dir: Path | None, out_dir: Path, kind: str,
+    train: tuple[Path, Path] | None = None,
+) -> int:
+    """train: 평균을 정할 (데이터셋, 알람) 폴더. 생략하면 예측할 데이터셋의 학습용 개체."""
     if kind == "mean":
         if detection_dir is None:
             raise ValueError("mean 기준선에는 이상탐지 알람(--detections)이 필요합니다")
-        table = fit_mean(lead_times(batch_dir, detection_dir))
+        train_batch, train_detections = train or (batch_dir, detection_dir)
+        table = fit_mean(lead_times(train_batch, train_detections))
         out_dir.mkdir(parents=True, exist_ok=True)
-        info = {"kind": kind, "detections": detection_dir.name, "lead_h": table}
+        info = {"kind": kind, "detections": detection_dir.name, "train_batch": train_batch.name, "lead_h": table}
         (out_dir / "_model.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
     elif kind != "none":
         raise ValueError(f"알 수 없는 기준선: {kind}")
@@ -82,13 +88,17 @@ def main() -> None:
     parser.add_argument("--batch", required=True, help="데이터셋 이름 (data/batches/<이름>)")
     parser.add_argument("--name", required=True, choices=BASELINES)
     parser.add_argument("--detections", help="mean이 쓸 이상탐지 알람 (data/detections/<데이터셋>/<모델>)")
+    parser.add_argument("--train-batch", help="mean의 평균을 정할 데이터셋. 생략하면 --batch의 학습용 개체")
     args = parser.parse_args()
     if args.name == "mean" and not args.detections:
         parser.error("mean에는 --detections가 필요합니다")
     out_name = f"mean_{args.detections}" if args.name == "mean" else args.name
     out_dir = PREDICTION_DIR / args.batch / out_name
     detection_dir = DETECTION_DIR / args.batch / args.detections if args.detections else None
-    count = run(BATCH_DIR / args.batch, detection_dir, out_dir, args.name)
+    train = None
+    if args.train_batch:
+        train = (BATCH_DIR / args.train_batch, DETECTION_DIR / args.train_batch / args.detections)
+    count = run(BATCH_DIR / args.batch, detection_dir, out_dir, args.name, train)
     if args.name == "mean":
         table = json.loads((out_dir / "_model.json").read_text(encoding="utf-8"))["lead_h"]
         print("알람 → 고장 시점 (학습용 개체)")

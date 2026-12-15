@@ -20,8 +20,12 @@ effects:
 #   duration_h  진행률 0 → 100%까지 걸리는 모터 운전 시간 [h] (모터가 멈춰 있으면 진행하지 않음)
 #   exponent    진행 곡선. 1은 일정하게, 클수록 처음엔 느리다가 나중에 빨라진다 (기본 1)
 #   scale       영향 크기 배율. 진행률 100%일 때 위 effects × scale (기본 1)
+#   curve       진행 곡선의 모양 (기본 power = 운전 시간 비율^exponent). RUL 강건성 시험용으로 둘을 더 둔다
+#               s_curve   S자. 처음과 끝은 느리고 knee(0~1, 기본 0.5) 근처에서 빠르다
+#               two_rate  knee까지 일정하게 느리다가 그 뒤로 ratio배(기본 4) 빨라진다
+#               power가 아닌 곡선에는 exponent를 쓰지 않는다
 #
-# 네 항목은 고정값 대신 [최소, 최대]로 줄 수 있다. 그러면 실행할 때마다 그 안에서 고르게 뽑는다.
+# curve를 뺀 항목은 고정값 대신 [최소, 최대]로 줄 수 있다. 그러면 실행할 때마다 그 안에서 고르게 뽑는다.
 # 같은 고장이라도 기계마다 진행이 달라야 이상탐지·RUL 모델이 한 가지 모양만 외우지 않는다.
 # 뽑는 난수는 --seed로 정해지고, 뽑은 값은 정답 라벨 옆의 JSON(data/labels/*.json)에 남는다.
 #
@@ -41,3 +45,26 @@ scenarios:
   mixed:
     - {fault: air_filter, start_h: [12, 36], duration_h: [96, 144], exponent: [1, 1.5], scale: [0.8, 1.2]}
     - {fault: bearing,    start_h: [36, 60], duration_h: [72, 120], exponent: [2, 4],   scale: [0.8, 1.2]}
+
+  # RUL 강건성 시험용 (config/batch_curves.yaml). 위 시나리오와 시작·기간·영향 크기는 같고 곡선만 다르다.
+  # 모델이 학습한 v0는 모두 power 곡선이라, 곡선 모양을 외운 것인지 확인한다 (docs/rul.md)
+  air_filter_s_curve:
+    - {fault: air_filter, start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: s_curve, knee: [0.4, 0.7]}
+  oil_filter_s_curve:
+    - {fault: oil_filter, start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: s_curve, knee: [0.4, 0.7]}
+  cooler_s_curve:
+    - {fault: cooler,     start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: s_curve, knee: [0.4, 0.7]}
+  bearing_s_curve:
+    - {fault: bearing,    start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: s_curve, knee: [0.4, 0.7]}
+  oil_s_curve:
+    - {fault: oil,        start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: s_curve, knee: [0.4, 0.7]}
+  air_filter_two_rate:
+    - {fault: air_filter, start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: two_rate, knee: [0.4, 0.8], ratio: [3, 6]}
+  oil_filter_two_rate:
+    - {fault: oil_filter, start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: two_rate, knee: [0.4, 0.8], ratio: [3, 6]}
+  cooler_two_rate:
+    - {fault: cooler,     start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: two_rate, knee: [0.4, 0.8], ratio: [3, 6]}
+  bearing_two_rate:
+    - {fault: bearing,    start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: two_rate, knee: [0.4, 0.8], ratio: [3, 6]}
+  oil_two_rate:
+    - {fault: oil,        start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: two_rate, knee: [0.4, 0.8], ratio: [3, 6]}

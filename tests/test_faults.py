@@ -15,7 +15,7 @@ from simulator.controller import (
     FAULT_WARN_ELEMENT_TEMP,
     State,
 )
-from simulator.faults import FaultInjector, Wear
+from simulator.faults import CURVES, FaultInjector, Wear, progress
 from simulator.labels import LabelLog
 from simulator.machine import Machine
 from simulator.main import fault_status
@@ -70,7 +70,45 @@ def test_ranges_are_drawn_per_run():
     assert len({p.duration_h for p in plans}) == 30  # 실행마다 다르다
     assert injector(spec, seed=3).plan == injector(spec, seed=3).plan  # 시드가 같으면 같다
     fixed = injector({"fault": "cooler", "start_h": 1, "duration_h": 2}, seed=3).plan_dict()
-    assert fixed == {"cooler": {"start_h": 1, "duration_h": 2, "exponent": 1, "scale": 1}}
+    assert fixed == {"cooler": {"start_h": 1, "duration_h": 2, "exponent": 1, "scale": 1, "curve": "power"}}
+
+
+@pytest.mark.parametrize("curve", CURVES)
+def test_progress_curves_run_from_zero_to_one(curve):
+    x = np.linspace(0, 1, 201)
+    y = [progress(v, curve, 2.0, 0.6, 5.0) for v in x]
+    assert y[0] == 0 and y[-1] == 1.0 and progress(1.5, curve) == 1.0
+    assert all(b >= a for a, b in zip(y, y[1:]))  # 되돌아가지 않는다
+
+
+def test_curve_shapes():
+    # two_rate: knee 앞뒤의 기울기 비가 ratio
+    slow = progress(0.2, "two_rate", knee=0.5, ratio=4) / 0.2
+    fast = (progress(0.9, "two_rate", knee=0.5, ratio=4) - progress(0.6, "two_rate", knee=0.5, ratio=4)) / 0.3
+    assert fast / slow == pytest.approx(4)
+    # s_curve: knee 근처가 가장 가파르고, 가운데 대칭
+    assert progress(0.5, "s_curve", knee=0.5) == pytest.approx(0.5)
+    assert progress(0.55, "s_curve", knee=0.5) - progress(0.45, "s_curve", knee=0.5) > 0.2
+    assert progress(0.1, "s_curve", knee=0.5) < 0.02
+
+
+def test_curve_options_in_scenarios():
+    base = {"fault": "bearing", "start_h": 1, "duration_h": 10}
+    # power는 곡선 옵션 전과 같은 값을 뽑는다 (v0 데이터 재현)
+    assert injector(base | {"duration_h": [5, 20]}, seed=1).plan == injector(
+        base | {"duration_h": [5, 20], "curve": "power"}, seed=1).plan
+    inj = injector(base | {"curve": "two_rate", "knee": [0.4, 0.8], "ratio": [3, 6]}, seed=2)
+    plan = inj.plan_dict()["bearing"]
+    assert plan["curve"] == "two_rate" and 0.4 <= plan["knee"] <= 0.8 and 3 <= plan["ratio"] <= 6
+    assert "ratio" not in injector(base | {"curve": "s_curve"}).plan_dict()["bearing"]
+    for t in range(0, 3600 + 5 * 3600, 60):  # 기간의 절반 (1시간 뒤에 시작)
+        inj.step(t, True, 60.0)
+    assert inj.severity("bearing") == pytest.approx(progress(0.5, "two_rate", knee=plan["knee"], ratio=plan["ratio"]))
+    for bad in ({"curve": "zigzag"}, {"curve": "s_curve", "exponent": 2}, {"ratio": 3},
+                {"curve": "s_curve", "ratio": 3}, {"curve": "s_curve", "knee": 1.0},
+                {"curve": "two_rate", "ratio": 0.5}):
+        with pytest.raises(ValueError):
+            injector(base | bad)
 
 
 def test_making_one_item_a_range_keeps_other_draws():

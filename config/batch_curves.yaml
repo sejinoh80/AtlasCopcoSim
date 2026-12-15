@@ -1,0 +1,27 @@
+# RUL 강건성 시험 데이터 (uv run python -m datagen.batch --config batch_curves.yaml). 결과: data/batches/<name>/
+# v0로 학습한 RUL 모델을 진행 곡선이 다른 고장에 그대로 써 본다 (docs/rul.md 6-3). 학습에는 쓰지 않는다.
+# 같은 개체에서 v0와 같은 곡선(power)도 함께 만들어, 처음 보는 개체 탓과 곡선 탓을 나눠 본다.
+# 나머지 항목의 뜻은 batch.yaml 참고.
+
+name: v0_curves
+seed: 2027                # v0(2026)와 다르게. 실행별 시드는 (seed, 개체, 시나리오, 반복)
+start_date: "2026-01-05"
+sample_s: 1
+workers: null
+
+# v0에 없던 개체만 쓴다 (v0는 학습 0~7, 시험 8~9)
+units:
+  test: [10, 15]
+
+scenarios: [
+  air_filter, oil_filter, cooler, bearing, oil,
+  air_filter_s_curve, oil_filter_s_curve, cooler_s_curve, bearing_s_curve, oil_s_curve,
+  air_filter_two_rate, oil_filter_two_rate, cooler_two_rate, bearing_two_rate, oil_two_rate,
+]
+repeats: 1
+
+end:
+  after_faults_h: 24
+  after_trip_h: 1
+  normal_h: 168
+  max_h: 336

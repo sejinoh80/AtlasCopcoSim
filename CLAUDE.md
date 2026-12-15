@@ -65,7 +65,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 채점 프로그램 (시점별 오차, 늦은 예측, 예측 지평, 정상 구간 추정). `scoring/score_rul.py`, 예측 형식 `scoring/predictions.py`, 기준선 `mean`·`none`
   - [x] 자체 모델 1차 (`pdm/rul/`, `config/rul.yaml`, `data/models/rul_v1.json`). 건강 지표는 기계별 0점 보정(기록 처음 12시간)을 한다. 기준선은 설정값이 없으면 학습용 개체에서 정한다(시뮬레이터 임시값)
   - [ ] 고장 시점 정의 검토: 지금 정답은 영향 크기(0.8~1.2배)와 무관하게 진행률 100%라, 신호만 보는 모델에 ±20% 기준선 오차가 남는다 (`docs/rul.md`의 결과)
-  - [ ] 진행 곡선을 바꾼 데이터로 강건성 시험 (시뮬레이터 진행 공식과 같은 곡선이라 생기는 착시 확인)
+  - [x] 진행 곡선을 바꾼 데이터로 강건성 시험 (`faults.yaml`의 `curve`: S자·두 속도, `config/batch_curves.yaml` → `v0_curves`). S자는 모두 일찍, 꺾이기 전 두 속도는 크게 늦게 예측한다. 결과와 2차 모델 후보는 `docs/rul.md`
   - [ ] 탐지기·대시보드 연결
 - [ ] 7단계: 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험)
   - [ ] 토출량(FAD)이 유량계 실측인지 회전수로 계산한 값인지 확인. 계산값이면 에어 필터 막힘을 정상 거동 모델로 잡을 수 없다
@@ -145,7 +145,7 @@ AtlasCopcoSim/
   .venv/           # uv가 생성, git 제외
   .streamlit/      # 대시보드 색상 테마
   launcher.py      # 시뮬레이터 + 수집기 + 탐지기 + 대시보드를 한 번에 실행
-  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch, anomaly, rul (.yaml)
+  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch(_curves), anomaly, rul (.yaml)
   common/          # 양쪽이 함께 쓰는 설정 로딩과 레지스터 변환 (config.py, register_map.py, fault_panel.py)
   simulator/       # scenario.py, physics.py, controller.py, faults.py, variation.py, machine.py, labels.py, modbus_server.py, main.py
   pdm/             # collector.py, storage.py, detector.py, diagnosis.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css

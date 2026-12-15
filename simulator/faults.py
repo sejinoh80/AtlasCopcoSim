@@ -5,6 +5,7 @@
 그러면 실행할 때마다 그 안에서 뽑는다. 뽑은 값은 plan에 남아 정답 기록에 쓰인다.
 """
 
+import math
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -12,6 +13,11 @@ import numpy as np
 SEVERITY_STEP = 0.01  # 진행률이 이만큼 오를 때마다 이벤트를 남긴다
 # 시나리오에서 범위로 줄 수 있는 항목과 생략했을 때의 값. 이 순서로 뽑는다.
 SPEC_DEFAULTS = {"start_h": None, "duration_h": None, "exponent": 1.0, "scale": 1.0}
+# 진행 곡선별로 더 쓰는 항목. power 외의 곡선은 RUL 모델의 강건성 시험용이다 (docs/rul.md).
+# 위 네 항목 뒤에 이 순서로 뽑는다. power에는 더 뽑는 값이 없어 곡선 옵션 전의 데이터와 같은 값이 나온다.
+CURVES = {"power": (), "s_curve": ("knee",), "two_rate": ("knee", "ratio")}
+CURVE_DEFAULTS = {"knee": 0.5, "ratio": 4.0}
+S_CURVE_STEEPNESS = 10.0  # S자 곡선의 가파름. 클수록 knee 근처에서 몰아서 진행한다
 MAX_LOSS = 0.95  # *_loss 항목(줄어드는 비율)의 상한. 1이면 쿨러·흡입이 완전히 막혀 계산이 깨진다
 
 
@@ -43,6 +49,33 @@ class FaultPlan:
     duration_h: float
     exponent: float
     scale: float
+    curve: str = "power"
+    knee: float | None = None
+    ratio: float | None = None
+
+
+def progress(x: float, curve: str = "power", exponent: float = 1.0, knee: float = 0.5, ratio: float = 4.0) -> float:
+    """진행 곡선: 운전 시간 비율 x(0~1) → 진행률(0~1). 모두 0에서 0, 1에서 1이다.
+
+    power     x^exponent. 1은 일정하게, 클수록 처음엔 느리다가 나중에 빨라진다
+    s_curve   S자. 처음과 끝은 느리고 knee 근처에서 빠르다 (로지스틱 곡선을 0~1로 맞춘 것)
+    two_rate  knee까지 일정하게 느리다가 그 뒤로 ratio배 빨라진다 (예: 베어링 박리가 시작된 뒤)
+    """
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    if curve == "power":
+        return x**exponent
+    if curve == "s_curve":
+        def logistic(z: float) -> float:
+            return 1.0 / (1.0 + math.exp(-S_CURVE_STEEPNESS * z))
+        lo, hi = logistic(-knee), logistic(1.0 - knee)
+        return (logistic(x - knee) - lo) / (hi - lo)
+    if curve == "two_rate":
+        slow = 1.0 / (knee + ratio * (1.0 - knee))  # 앞 구간의 기울기. 전체가 1이 되게 정한다
+        return slow * x if x < knee else slow * knee + ratio * slow * (x - knee)
+    raise ValueError(f"알 수 없는 진행 곡선: {curve}")
 
 
 @dataclass
@@ -51,6 +84,9 @@ class Fault:
     duration_s: float  # 0이면 시작하자마자 100%
     exponent: float = 1.0
     scale: float = 1.0  # 영향 크기 배율. 진행률 100%에서 effects × scale
+    curve: str = "power"
+    knee: float = CURVE_DEFAULTS["knee"]
+    ratio: float = CURVE_DEFAULTS["ratio"]
     started: bool = False
     worn_s: float = 0.0  # 고장이 시작된 뒤 모터가 돈 시간
     reported: float = 0.0  # 마지막으로 이벤트에 남긴 진행률
@@ -62,7 +98,7 @@ class Fault:
             return 0.0
         if self.duration_s == 0:
             return 1.0
-        return min(self.worn_s / self.duration_s, 1.0) ** self.exponent
+        return progress(self.worn_s / self.duration_s, self.curve, self.exponent, self.knee, self.ratio)
 
 
 def _pick(rng: np.random.Generator, value, name: str, key: str) -> float:
@@ -93,18 +129,30 @@ class FaultInjector:
                 raise ValueError(f"정의되지 않은 고장: {name}")
             if name in self.faults:
                 raise ValueError(f"시나리오 {scenario!r}에 {name}이(가) 두 번 있음")
-            unknown = set(spec) - {"fault", *SPEC_DEFAULTS}
+            curve = spec.get("curve", "power")
+            if curve not in CURVES:
+                raise ValueError(f"{name}: 진행 곡선 {curve!r} 없음. 가능: {', '.join(CURVES)}")
+            unknown = set(spec) - {"fault", "curve", *SPEC_DEFAULTS, *CURVES[curve]}
+            if curve != "power" and "exponent" in spec:
+                unknown.add("exponent")  # power 곡선에만 쓴다
             if unknown:
-                raise ValueError(f"{name}: 알 수 없는 항목 {', '.join(sorted(unknown))}")
-            plan = FaultPlan(**{
+                raise ValueError(f"{name}: {curve} 곡선에 쓸 수 없는 항목 {', '.join(sorted(unknown))}")
+            values = {
                 key: _pick(rng, spec[key] if default is None else spec.get(key, default), name, key)
                 for key, default in SPEC_DEFAULTS.items()
-            })
+            }
+            values |= {key: _pick(rng, spec.get(key, CURVE_DEFAULTS[key]), name, key) for key in CURVES[curve]}
+            plan = FaultPlan(**values, curve=curve)
             if plan.start_h < 0 or plan.duration_h <= 0 or plan.exponent <= 0 or plan.scale < 0:
                 raise ValueError(f"{name}: start_h ≥ 0, duration_h > 0, exponent > 0, scale ≥ 0 이어야 함")
+            if plan.knee is not None and not 0 < plan.knee < 1:
+                raise ValueError(f"{name}: knee는 0과 1 사이여야 함")
+            if plan.ratio is not None and plan.ratio < 1:
+                raise ValueError(f"{name}: ratio는 1 이상이어야 함")
             self.plan[name] = plan
             self.faults[name] = Fault(
-                plan.start_h * 3600, plan.duration_h * 3600, plan.exponent, plan.scale
+                plan.start_h * 3600, plan.duration_h * 3600, plan.exponent, plan.scale, curve,
+                **{key: values[key] for key in CURVES[curve]},
             )
         self._t = 0.0
         self._events: list[FaultEvent] = []
@@ -131,7 +179,10 @@ class FaultInjector:
 
     def plan_dict(self) -> dict[str, dict[str, float]]:
         """시나리오에서 뽑은 진행 계획. 정답 기록용."""
-        return {name: asdict(plan) for name, plan in self.plan.items()}
+        return {
+            name: {k: v for k, v in asdict(plan).items() if v is not None}  # 곡선에 안 쓰는 항목은 뺀다
+            for name, plan in self.plan.items()
+        }
 
     def pop_events(self) -> list[FaultEvent]:
         """지난번 호출 이후 쌓인 이벤트."""
