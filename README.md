@@ -1,18 +1,37 @@
-# AtlasCopcoSim
+<p align="center">
+  <a href="docs/architecture.md">
+    <img src="docs/architecture.svg" width="720"
+         alt="AtlasCopcoSim 아키텍처: GA 75 VSD+와 컨트롤러 Elektronikon을 흉내 낸 시뮬레이터가 게이트웨이와 Modbus TCP를 거쳐 예지보전 시스템의 수집기·탐지기·대시보드와 연결된 구조">
+  </a>
+</p>
 
-GA VSD 컴프레서 시뮬레이터(GA 75 VSD+ 기준)와 예지보전(PdM) 파이프라인. 설계 배경은 [CLAUDE.md](CLAUDE.md) 참고.
+<h3 align="center">AtlasCopcoSim: GA VSD 컴프레서 시뮬레이터와 예지보전 파이프라인</h3>
+
+<p align="center">
+| <a href="docs/dashboard.md"><b>대시보드</b></a>
+| <a href="docs/architecture.md"><b>아키텍처</b></a>
+| <a href="docs/faults.md"><b>고장 주입</b></a>
+| <a href="docs/anomaly.md"><b>이상탐지</b></a>
+| <a href="CLAUDE.md"><b>설계 배경</b></a> |
+</p>
+
+---
+
+GA 75 VSD+ 기준의 컴프레서 시뮬레이터와 예지보전(PdM) 파이프라인이다. 시뮬레이터와 예지보전 시스템은 Modbus TCP로만 연결되므로,
+나중에 시뮬레이터 자리에 실물 GA를 연결해도 예지보전 쪽 코드를 그대로 쓰는 것이 목표다.
 
 정상 운전, 고장 주입, GA 75 VSD+ 보정, 이상탐지 모델과 대시보드 표시까지 구현되어 있다. RUL 모델은 아직 없다.
-단계별 현황은 CLAUDE.md의 "진행 상황" 참고.
+단계별 현황은 [CLAUDE.md](CLAUDE.md)의 "진행 상황" 참고.
 
 ## 문서
 
 | 문서 | 내용 |
 |---|---|
 | [대시보드](docs/dashboard.md) | 화면 캡처, 화면별 내용, 지표 정의 |
-| [아키텍처와 코드 구조](docs/architecture.md) | 구성도, 실물 GA 연결 방법, 설정 파일, 폴더 구조 |
+| [아키텍처와 코드 구조](docs/architecture.md) | 구성도 설명, 실물 GA 연결 방법, 설정 파일, 폴더 구조 |
 | [고장 주입](docs/faults.md) | 고장 시험 화면, `--faults` 시나리오, 정답 라벨, 여러 대의 가짜 GA(`--unit`) |
 | [학습 데이터, 채점, 이상탐지](docs/anomaly.md) | 학습 데이터 일괄 생성, 채점 지표, 정상 거동 모델, 실시간 탐지기 |
+| [설계 배경 (CLAUDE.md)](CLAUDE.md) | 프로젝트 목표, 결정 사항, 진행 상황, 개발 원칙 |
 
 ## 설치
 
