@@ -91,6 +91,8 @@ async def run(cfg: dict) -> None:
                 if machine.controller.state is not state:
                     state = machine.controller.state
                     log.info("[%s] 상태 -> %s", _clock(machine.hour), State(state).name)
+                    if state is State.ALARM:
+                        labels.mark(time.time(), machine.t, "trip")
             if stepped:
                 compressor.update(machine.read_sensors())
                 fault_device.update(fault_status(panel, faults))

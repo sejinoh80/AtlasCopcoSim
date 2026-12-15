@@ -132,7 +132,7 @@ uv run python -m launcher --speed 60 --faults cooler
 |---|---|
 | `ts` | 실제 시각 (유닉스) |
 | `sim_h` | 시뮬레이션 경과 시간 |
-| `event` | `run_start`, `fault_start`, `progress`(진행률 1%p마다), `fault_clear`, `run_end` |
+| `event` | `run_start`, `fault_start`, `progress`(진행률 1%p마다), `fault_clear`, `trip`(온도 알람으로 정지), `run_end` |
 | `fault` | 고장 종류 (`run_start`에서는 시나리오 이름) |
 | `severity` | 진행률 0~1 |
 | `seed` | 난수 시드 (`run_start`에만) |
@@ -200,6 +200,37 @@ data/batches/v1/sources.json              # 만들 때 쓴 설정 전체
 - `manifest.csv`와 `labels/`는 채점·학습용 정답이다. 예지보전 시스템의 입력으로 쓰지 않는다.
 - 대시보드로 열 수 있지만, 추세·보고서 화면의 표시 구간은 지금 시각 기준이라 지난 데이터는 홈 화면의 이력에서만 보인다.
 
+### 채점 (`scoring`)
+
+이상탐지 모델의 알람을 정답과 맞춰 조기 탐지와 오탐을 잰다. 일괄 생성 데이터(`data/batches/`)가 대상이다.
+
+```bash
+uv run python -m scoring.baseline --batch v1 --name controller   # 기준선 알람 (controller, none, always)
+uv run python -m scoring.score --batch v1 --detections controller   # 시험용 개체로 채점 (--split train|all)
+```
+
+모델은 실행마다 알람 구간을 CSV로 낸다. 측정 DB만 읽어야 하며, 시각 t의 알람은 t까지의 데이터로만 판단한다.
+
+```
+data/detections/v1/<모델>/run0001.csv     # start_ts,end_ts,fault (end_ts가 비면 끝까지, fault는 선택)
+data/scores/v1/<모델>_test/report.md      # 결과 요약. summary.csv(시나리오별), runs.csv(실행별)도 함께
+```
+
+| 용어·지표 | 정의 |
+|---|---|
+| 고장 시작 | 정답 라벨의 `fault_start` (진행률 0%) |
+| 고장 시점 | 진행률 100%와 알람 정지(`trip`) 중 먼저 오는 쪽. 진행률 100%를 부품 교체가 필요한 시점으로 본다 |
+| 탐지율 | 고장 시작 ~ 고장 시점 사이에 시작한 알람이 있는 고장 실행의 비율. 고장 전부터 켜져 있던 알람이나 고장 시점 이후의 알람은 탐지가 아니다 |
+| 선행 시간 | 첫 탐지부터 고장 시점까지 (정비를 준비할 여유) |
+| 탐지 시 진행률 | 첫 탐지 때의 고장 진행률 (고장 속도와 무관하게 얼마나 작은 이상에서 잡았나) |
+| 오탐 /1000 h | 정상 구간(고장 없는 실행 전체와 고장 실행의 고장 시작 전)에서 시작한 알람 수. 10분 이내 간격은 한 건 |
+| 정상 구간 알람 비율 | 정상 구간 중 알람이 켜져 있던 시간의 비율. 알람을 계속 켜 두는 모델을 걸러 낸다 |
+| 고장 종류 정확도 | 모델이 `fault`를 적었을 때 첫 탐지의 고장 종류가 맞은 비율 |
+
+기준선 `controller`는 경고·고장 코드가 0이 아니면 알람을 낸다. Elektronikon이 원래 해 주는 수준이라 예지보전 모델은
+이보다 일찍 잡아야 한다. 시험 데이터(개체 3대 × 시나리오 7개)에서는 쿨러 고장 3회 중 1회만 진행률 95%에서 잡았다.
+`none`과 `always`는 채점 규칙이 동작하는지 보는 양 끝이다.
+
 ### 대시보드 화면
 
 왼쪽 아이콘 메뉴로 이동한다. 색상 테마는 `.streamlit/config.toml`에서 읽으므로 반드시 프로젝트 폴더에서 실행한다.
@@ -248,6 +279,8 @@ data/batches/v1/sources.json              # 만들 때 쓴 설정 전체
 - `simulator/`: 시나리오·고장 주입기(`faults.py`) → 제어기 → 물리 모델 → 센서 → Modbus TCP 서버, 정답 라벨 로그(`labels.py`), 개체 간 차이(`variation.py`)
 - `pdm/`: 수집기 → SQLite → 집계(`analytics.py`, `history.py`) → 대시보드(`dashboard.py`, `views/`), 운전 명령 전송(`commander.py`), 고장 시험 명령(`fault_test.py`)
 - `launcher.py`: 위 프로세스들을 한 번에 실행
+- `scoring/`: 채점. 정답 시점(`truth.py`), 알람 형식(`alarms.py`), 지표와 결과(`score.py`), 기준선(`baseline.py`).
+  정답을 읽는 곳은 여기뿐이며, 탐지 모델은 `alarms.py`만 쓴다.
 - `datagen/`: 학습 데이터 일괄 생성(`batch.py`)과 실행 한 번의 생성기(`generate.py`). Modbus 원칙의 유일한 예외로,
   시뮬레이터와 `pdm`의 변환·저장 코드를 함께 쓴다. `simulator/`와 `pdm/`은 서로 import하지 않는다.
 - `common/`: 설정 로딩과 레지스터 변환. 양쪽이 같은 맵 파일을 해석하기 위한 코드이며, 실행 중 데이터는 Modbus TCP로만 오간다.

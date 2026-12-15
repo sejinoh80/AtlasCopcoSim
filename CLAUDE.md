@@ -57,7 +57,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 고속 자동 수집 (`datagen/`, `config/batch.yaml`, `data/batches/`). Modbus 원칙의 예외, 위 "결정된 사항" 참고
   - [ ] 데이터 모으기 (랜덤화한 뒤에 한다)
 - [ ] 5단계: 이상탐지
-  - [ ] 채점 프로그램 (조기 탐지 시간, 오탐률)
+  - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
   - [ ] 이상탐지 모델
   - [ ] 대시보드에 탐지 결과·알람 표시
 - [ ] 6단계: RUL 모델과 평가
@@ -140,9 +140,10 @@ AtlasCopcoSim/
   pdm/             # collector.py, storage.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
     views/         # 대시보드 화면별 코드
   datagen/         # 학습 데이터 일괄 생성 (generate.py, batch.py). Modbus 원칙의 예외
+  scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py). 정답을 읽는 유일한 곳. 탐지 모델은 alarms.py만 쓴다
   tests/
   docs/            # README용 그림 (architecture.svg)
-  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터)
+  data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), detections/(모델 알람), scores/(채점 결과)
 ```
 
 ## 용어

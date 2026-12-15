@@ -112,6 +112,7 @@ def generate(
                 rows.clear()
         if trip_at is None and machine.controller.state is State.ALARM:
             trip_at = machine.t
+            labels.mark(ts0 + machine.t, machine.t, "trip")
         if names and done_at is None and step % CHECK_EVERY_S == 0:
             if all(faults.severity(n) >= 1.0 for n in names):
                 done_at = machine.t
