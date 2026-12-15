@@ -7,6 +7,7 @@ import streamlit as st
 
 from common.fault_panel import FaultPanel
 from pdm.analytics import ALARM, MOTOR_ON
+from pdm.diagnosis import LEVELS, FaultStatus, fault_status
 from pdm.fault_test import FaultState, FaultTest
 from pdm.ui import Data, badge
 
@@ -48,7 +49,19 @@ def _pace(panel: FaultPanel, time_scale: float) -> int:
     return pace
 
 
-def _card(name: str, panel: FaultPanel, state: FaultState, test: FaultTest, pace: int) -> None:
+def _detection(status: FaultStatus | None) -> str:
+    """같은 고장에 대한 예지보전 판정. 주입한 고장과 나란히 보여 준다."""
+    if status is None:
+        return '<div class="ov-sub">탐지: 결과 없음 (탐지기 미실행)</div>'
+    text, style = LEVELS[status.level]
+    t = status.main
+    score = "" if t is None or t.score is None else f" 점수 {t.score:.2f} ({escape(t.label)} {escape(t.diff)})"
+    return f'<div class="ov-sub">탐지 {badge(text, style)}{score}</div>'
+
+
+def _card(
+    name: str, panel: FaultPanel, state: FaultState, test: FaultTest, pace: int, status: FaultStatus | None,
+) -> None:
     label = panel.faults[name]
     style = "bad" if state.active else "good"
     with st.container(key=f"card_fault_{name}"):
@@ -57,6 +70,7 @@ def _card(name: str, panel: FaultPanel, state: FaultState, test: FaultTest, pace
             f'{badge(f"고장 {state.severity:.0%}" if state.active else "정상", style)}</div>'
             f'<div class="ov-sub ov-fault-sign">{escape(panel.signs.get(name, ""))}</div>'
             f'<div class="ov-bar ov-bar-bad ov-bar-full"><i style="width:{state.severity:.1%}"></i></div>'
+            + _detection(status)
         )
         on, off = st.columns(2)
         on.button(
@@ -73,7 +87,10 @@ def _card(name: str, panel: FaultPanel, state: FaultState, test: FaultTest, pace
 def render(data: Data) -> None:
     panel = FaultPanel.load()
     test = FaultTest(panel, data.cfg)
-    st.caption("시뮬레이터 전용입니다. 고장 상태는 이 화면에만 표시되고 측정 DB에는 저장되지 않습니다.")
+    st.caption(
+        "시뮬레이터 전용입니다. 고장 상태는 이 화면에만 표시되고 측정 DB에는 저장되지 않습니다. "
+        "'탐지'는 예지보전 모델이 측정값만 보고 내린 판정입니다 (진단 화면에 자세히)."
+    )
     if error := st.session_state.get("fault_error"):
         st.error(error)
     try:
@@ -83,10 +100,11 @@ def render(data: Data) -> None:
         return
 
     pace = _pace(panel, data.time_scale)
+    detected = {f.fault: f for f in fault_status(data.anomaly, data.regmap)} if data.anomaly else {}
     cols = st.columns(COLUMNS)
     for i, name in enumerate(panel.faults):
         with cols[i % COLUMNS]:
-            _card(name, panel, states[name], test, pace)
+            _card(name, panel, states[name], test, pace, detected.get(name))
 
     state = int(data.last["state"])
     with cols[len(panel.faults) % COLUMNS], st.container(key="card_fault_reset"):

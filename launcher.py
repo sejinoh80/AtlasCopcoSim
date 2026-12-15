@@ -1,6 +1,6 @@
 """한 번에 실행: uv run python -m launcher [--speed 60] [--faults cooler] [--seed 1] [--unit 3] [--no-sim]
 
-시뮬레이터, 수집기, 대시보드를 각각 별도 프로세스로 띄우고 로그를 한 터미널에 모은다.
+시뮬레이터, 수집기, 탐지기(이상탐지), 대시보드를 각각 별도 프로세스로 띄우고 로그를 한 터미널에 모은다.
 프로세스끼리는 여전히 Modbus TCP로만 통신한다.
 
 시뮬레이터를 띄울 때는 실행마다 측정 DB를 새로 만든다. 실행 번호(시작 시각)가 같은 라벨 파일과 짝이다.
@@ -25,6 +25,12 @@ STOP_SIGNALS = {"대시보드": signal.SIGTERM}
 STOP_TIMEOUT_S = 8.0  # 정상 종료를 기다리는 시간. 넘으면 강제 종료한다.
 
 
+def model_available() -> bool:
+    """config/pdm.yaml의 이상탐지 모델 파일이 있는가. 없으면 탐지기 없이 띄운다."""
+    model = load_yaml("pdm.yaml").get("anomaly_model")
+    return bool(model) and (ROOT / model).exists()
+
+
 def build_commands(args: argparse.Namespace) -> dict[str, list[str]]:
     """{이름: 명령} 실행 순서대로."""
     simulator = [sys.executable, "-m", "simulator.main"]
@@ -33,6 +39,7 @@ def build_commands(args: argparse.Namespace) -> dict[str, list[str]]:
         "--server.showEmailPrompt", "false",  # 처음 쓰는 PC에서 입력을 기다리며 멈추지 않게
     ]
     collector = [sys.executable, "-m", "pdm.collector"]
+    detector = [sys.executable, "-m", "pdm.detector"]
     commands = {}
     if not args.no_sim:
         speed = load_yaml("simulator.yaml")["speed"] if args.speed is None else args.speed
@@ -46,9 +53,12 @@ def build_commands(args: argparse.Namespace) -> dict[str, list[str]]:
         if args.unit is not None:
             simulator += ["--unit", str(args.unit)]
         collector += ["--database", database, "--time-scale", f"{speed:g}"]
+        detector += ["--database", database, "--time-scale", f"{speed:g}"]
         dashboard += ["--", "--database", database, "--time-scale", f"{speed:g}"]
         commands["시뮬레이터"] = simulator
     commands["수집기"] = collector
+    if model_available():
+        commands["탐지기"] = detector
     commands["대시보드"] = dashboard
     return commands
 
@@ -142,6 +152,8 @@ def main() -> None:
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):  # Ctrl+C, kill, 터미널 닫기
         signal.signal(sig, lambda *_: stop.set())
+    if "탐지기" not in commands:
+        _say("실행기", "이상탐지 모델 파일이 없어 탐지기를 띄우지 않습니다 (config/pdm.yaml의 anomaly_model).")
     _say("실행기", f"{', '.join(commands)} 실행. 끝내려면 Ctrl+C")
     sys.exit(supervise(commands, stop))
 

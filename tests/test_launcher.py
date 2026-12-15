@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from common.config import ROOT, load_yaml
+import launcher
 from launcher import build_commands, parse_args, supervise
 
 SLEEPER = "import time\nprint('ready')\ntry:\n    time.sleep(60)\nexcept KeyboardInterrupt:\n    print('bye')"
@@ -19,7 +20,7 @@ def py(code: str) -> list[str]:
 
 def test_speed_reaches_simulator_and_dashboard():
     commands = build_commands(parse_args(["--speed", "60", "--faults", "cooler", "--seed", "7"]))
-    assert list(commands) == ["시뮬레이터", "수집기", "대시보드"]
+    assert list(commands) == ["시뮬레이터", "수집기", "탐지기", "대시보드"]
     assert commands["시뮬레이터"][-6:] == ["--speed", "60", "--faults", "cooler", "--seed", "7"]
     assert commands["대시보드"][-2:] == ["--time-scale", "60"]
 
@@ -33,14 +34,16 @@ def test_each_run_gets_its_own_database_without_leaking_fault():
     database = option("수집기", "--database")
     assert database == option("대시보드", "--database")
     assert Path(database).stem == option("시뮬레이터", "--run-id")  # 라벨 파일과 짝
-    for name in ("수집기", "대시보드"):  # 예지보전 쪽은 정답을 몰라야 한다
+    assert database == option("탐지기", "--database")
+    assert option("탐지기", "--time-scale") == option("수집기", "--time-scale")
+    for name in ("수집기", "탐지기", "대시보드"):  # 예지보전 쪽은 정답을 몰라야 한다
         assert "cooler" not in " ".join(commands[name])
 
 
 def test_unit_reaches_only_simulator():
     commands = build_commands(parse_args(["--unit", "3"]))
     assert commands["시뮬레이터"][-2:] == ["--unit", "3"]
-    for name in ("수집기", "대시보드"):
+    for name in ("수집기", "탐지기", "대시보드"):
         assert "--unit" not in commands[name]
     for bad in (["--unit", "-1"], ["--no-sim", "--unit", "1"]):
         with pytest.raises(SystemExit):
@@ -52,9 +55,18 @@ def test_default_speed_comes_from_simulator_config():
     assert commands["대시보드"][-1] == f"{load_yaml('simulator.yaml')['speed']:g}"
 
 
+def test_detector_needs_model_file(monkeypatch):
+    monkeypatch.setattr(launcher, "model_available", lambda: False)
+    assert "탐지기" not in build_commands(parse_args([]))
+
+
+def test_default_model_is_in_repository():
+    assert launcher.model_available()  # config/pdm.yaml의 anomaly_model (models/, git에 포함)
+
+
 def test_without_simulator_dashboard_keeps_its_own_time_scale():
     commands = build_commands(parse_args(["--no-sim"]))
-    assert list(commands) == ["수집기", "대시보드"]
+    assert list(commands) == ["수집기", "탐지기", "대시보드"]
     for command in commands.values():  # 실물 GA는 설정 파일의 DB에 이어서 쌓는다
         assert "--time-scale" not in command and "--database" not in command
 

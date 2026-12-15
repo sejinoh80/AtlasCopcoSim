@@ -60,7 +60,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - [ ] 5단계: 이상탐지
   - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
   - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (개체별 시운전 정상 데이터는 쓰지 않음)
-  - [ ] 대시보드에 탐지 결과·알람 표시
+  - [x] 대시보드에 탐지 결과·알람 표시 (탐지기 `pdm/detector.py`가 같은 DB의 `anomaly_*` 표에 쓰고 대시보드는 읽기만 한다. 진단 화면, 홈 알림, 고장 시험 화면)
 - [ ] 6단계: RUL 모델과 평가
 - [ ] 7단계: 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험)
   - [ ] 토출량(FAD)이 유량계 실측인지 회전수로 계산한 값인지 확인. 계산값이면 에어 필터 막힘을 정상 거동 모델로 잡을 수 없다
@@ -124,7 +124,8 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - 개발 중 Modbus 포트는 5020 사용 (502는 관리자 권한 필요). 포트·IP는 설정 파일로.
 - 시뮬레이션 시간 배속 옵션(예: ×60)을 둬서 하루 패턴을 빠르게 확인할 수 있게 한다.
 - 기종 파라미터(정격 출력, 최대/최저 회전수, FAD 등)는 `config/ga_vsd.yaml`로 분리.
-- 시뮬레이터와 수집기는 별도 프로세스로 실행한다. `uv run python -m launcher`로 한 번에 띄워도 프로세스는 나뉘어 있다.
+- 시뮬레이터, 수집기, 탐지기는 별도 프로세스로 실행한다. `uv run python -m launcher`로 한 번에 띄워도 프로세스는 나뉘어 있다.
+- 이상탐지 모델은 컴프레서 기준 시간으로 판정한다. 배속 운전 DB는 시각 × 배속으로 바꿔 넣는다 (탐지기가 한다).
 - 커밋 메시지는 영어로 쓴다 (제목은 명령형, 예: `Add fault injector`). 코드 주석과 문서는 한글로 쓴다.
 - 각 모듈에 간단한 테스트를 둔다 (물리 모델 정상상태 수렴, 레지스터 스케일 왕복 변환 등).
 
@@ -138,15 +139,16 @@ AtlasCopcoSim/
   .python-version  # uv python pin으로 생성
   .venv/           # uv가 생성, git 제외
   .streamlit/      # 대시보드 색상 테마
-  launcher.py      # 시뮬레이터 + 수집기 + 대시보드를 한 번에 실행
+  launcher.py      # 시뮬레이터 + 수집기 + 탐지기 + 대시보드를 한 번에 실행
   config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch, anomaly (.yaml)
   common/          # 양쪽이 함께 쓰는 설정 로딩과 레지스터 변환 (config.py, register_map.py, fault_panel.py)
   simulator/       # scenario.py, physics.py, controller.py, faults.py, variation.py, machine.py, labels.py, modbus_server.py, main.py
-  pdm/             # collector.py, storage.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
+  pdm/             # collector.py, storage.py, detector.py, diagnosis.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
     views/         # 대시보드 화면별 코드
     anomaly/       # 이상탐지 모델 (features.py 구간 평균, model.py 정상 거동 모델)
   datagen/         # 학습 데이터 일괄 생성 (generate.py, batch.py). Modbus 원칙의 예외
   scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py), 이상탐지 학습·적용 (train_anomaly.py, detect.py). 정답을 읽는 유일한 곳. 탐지 모델은 alarms.py만 쓴다
+  models/          # 기본 이상탐지 모델 (nbm_v2.json, git에 포함. config/pdm.yaml의 anomaly_model)
   tests/
   docs/            # README용 그림 (architecture.svg)
   data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), models/(학습한 이상탐지 모델), detections/(모델 알람), scores/(채점 결과)

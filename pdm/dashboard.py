@@ -16,6 +16,7 @@ from pdm.storage import read_time_scale  # noqa: E402
 from pdm.ui import Data, open_view  # noqa: E402
 from pdm.views import (  # noqa: E402
     assets,
+    diagnosis,
     energy,
     fault_test,
     home,
@@ -31,6 +32,7 @@ VIEWS = {  # 주소의 view 값: (이름, 아이콘)
     "home": ("홈", "home"),
     "assets": ("장비", "precision_manufacturing"),
     "trends": ("추세", "monitoring"),
+    "diagnosis": ("진단", "troubleshoot"),
     "service": ("정비", "build"),
     "energy": ("에너지", "bolt"),
     "reports": ("보고서", "bar_chart"),
@@ -138,7 +140,7 @@ def show(view: str, time_scale: float, window_s: float) -> None:
     else:
         {
             "home": home, "service": service, "energy": energy, "reports": reports,
-            "faults": fault_test,
+            "faults": fault_test, "diagnosis": diagnosis,
         }[view].render(data)
 
 

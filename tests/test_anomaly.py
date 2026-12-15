@@ -187,3 +187,19 @@ def test_end_to_end_on_small_batch(tmp_path):
     assert rows["wear"]["detected"] == 1
     assert rows["wear"]["fault_accuracy"] == 1.0
     assert rows["전체"]["false_alarms"] == 0
+
+
+def test_windows_follow_time_not_sample_count():
+    """샘플 간격이 60초여도(×60 운전) 구간·부하 판정은 시간 기준이라 1초 샘플과 같은 구간이 나온다."""
+    df = frame(6, seed=3)
+    df.loc[(df["ts"] >= 7200) & (df["ts"] < 7800), "state"] = 3
+    fine = windows(df, ["fad"], 600, 600, 0.5)
+    coarse = windows(df.iloc[::60], ["fad"], 600, 600, 0.5)
+    assert list(coarse.index) == list(fine.index)
+    assert np.allclose(coarse["fad"], fine["fad"], atol=0.1)
+    # 측정이 끊기면 그 뒤는 새 부하 운전으로 본다 (부하 직후 600초는 쓰지 않음)
+    gap = df[(df["ts"] < 3000) | (df["ts"] >= 4000)]
+    cut = windows(gap, ["fad"], 600, 600, 0.5)
+    assert 4200 not in cut.index  # 4000~4200은 부하 직후
+    assert 4800 not in cut.index and 4800 in fine.index  # 4600~4800의 200개뿐 (< 300)
+    assert 5400 in cut.index

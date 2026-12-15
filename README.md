@@ -45,11 +45,12 @@ GA 75 VSD+ (Elektronikon) ──> SMART2NET+ ──이더넷, Modbus TCP──> 
 
 ```bash
 uv sync                                  # 최초 1회
-uv run python -m launcher --speed 60     # 시뮬레이터 + 수집기 + 대시보드 (x60: 하루가 24분)
+uv run python -m launcher --speed 60     # 시뮬레이터 + 수집기 + 탐지기 + 대시보드 (x60: 하루가 24분)
 ```
 
 대시보드는 http://localhost:8501 에서 연다. Ctrl+C 한 번으로 모두 끝나며, 하나가 멈추면 나머지도 함께 종료된다.
-로그는 `[시뮬레이터]`, `[수집기]`, `[대시보드]`로 구분된다. Linux·WSL·macOS용이다.
+로그는 `[시뮬레이터]`, `[수집기]`, `[탐지기]`, `[대시보드]`로 구분된다. Linux·WSL·macOS용이다.
+탐지기는 `config/pdm.yaml`의 `anomaly_model` 파일(기본 `models/nbm_v2.json`)이 있을 때만 뜬다.
 
 | 옵션 | 내용 |
 |---|---|
@@ -57,7 +58,7 @@ uv run python -m launcher --speed 60     # 시뮬레이터 + 수집기 + 대시�
 | `--faults cooler` | 고장 시나리오 (아래 "고장 주입" 참고) |
 | `--seed 1` | 난수 시드. 수요 변동, 센서 잡음, 고장 진행이 달라진다. 생략하면 `config/simulator.yaml`의 값 |
 | `--unit 3` | 개체 번호. 번호마다 조금씩 다른 기계가 된다 (아래 "여러 대의 가짜 GA" 참고). 생략하면 기준 기계 |
-| `--no-sim` | 수집기와 대시보드만 실행. 실물 GA에 연결할 때 쓴다 |
+| `--no-sim` | 수집기, 탐지기, 대시보드만 실행. 실물 GA에 연결할 때 쓴다 |
 
 시뮬레이터를 띄우면 실행마다 측정 DB가 새로 생기고, 시작 시각이 같은 정답 라벨과 짝이 된다. 대시보드도 이번 실행의 기록만 보여준다.
 `--no-sim`은 실물 GA의 기록이 이어지도록 항상 `config/pdm.yaml`의 `database`에 쌓는다.
@@ -69,16 +70,18 @@ data/labels/20261213_181932_cooler.json     # 실행 조건: 시드, 개체 번�
 ```
 
 지난 실행은 `uv run streamlit run pdm/dashboard.py -- --database data/runs/20261213_181932.sqlite`로 다시 볼 수 있다.
-배속은 DB에 기록된 값이 자동으로 적용된다.
+배속은 DB에 기록된 값이 자동으로 적용된다. 탐지기 없이 기록한 DB(학습 데이터 DB 포함)는
+`uv run python -m pdm.detector --database <DB> --once`로 판정해 두면 진단 화면에 나온다.
 
 배속을 바꿔 다시 실행했다면 열려 있던 대시보드 탭을 새로고침한다. 그대로 두면 이전 배속이 남는다.
 
-한 번에 실행해도 셋은 별도 프로세스이고 Modbus TCP로만 통신한다. 하나만 다시 시작하거나 다른 PC에서
+한 번에 실행해도 넷은 별도 프로세스이고, 시뮬레이터와 예지보전 쪽은 Modbus TCP로만 통신한다. 하나만 다시 시작하거나 다른 PC에서
 돌릴 때는 따로 실행한다.
 
 ```bash
 uv run python -m simulator.main --speed 60     # GA VSD 시뮬레이터
 uv run python -m pdm.collector                 # 1초 폴링 → data/ga.sqlite (--database로 변경)
+uv run python -m pdm.detector                  # 이상탐지 → 같은 DB의 anomaly_* 표 (--database, --time-scale)
 uv run streamlit run pdm/dashboard.py          # http://localhost:8501
 ```
 
@@ -272,6 +275,28 @@ v0 시험용 개체(8, 9, 학습에 쓰지 않음)에 한 번 채점한 결과 (
 - 처음 학습한 `nbm_v1`은 σ를 측정 잡음만으로 잡아, 개체 간 차이 때문에 학습용 데이터에서 정상 구간의 27%에 알람이 켜졌다.
   위 교차 검증 방식으로 바꿔 해결했다 (학습용 데이터로만 판단).
 
+#### 실시간 탐지와 화면 (`pdm/detector.py`)
+
+탐지기는 수집기 옆에서 도는 별도 프로세스다. 10분 구간이 끝날 때마다 새 측정값만 읽어 구간 평균을 더하고,
+점수와 알람을 다시 계산해 같은 DB의 `anomaly_*` 표에 쓴다. 대시보드는 이 표만 읽는다.
+이어서 계산한 결과는 한 번에 판정한 결과(`scoring.detect`)와 같다 (`tests/test_detector.py`, 배속 ×1·×60).
+
+- 모델은 컴프레서 기준 시간으로 판정한다. 배속 운전 DB는 시각에 배속을 곱해 넣는다. ×60이면 10분 구간이 실제 10초이고
+  구간마다 샘플이 10개뿐이지만, v0 학습용 개체로 확인한 결과는 1초 샘플과 같았다 (오탐 0, 탐지 46/48).
+- 모델 파일이나 배속이 바뀌면 처음부터 다시 계산한다. 껐다 켜면 이어서 계산한다.
+- 고장 시험 화면에서 베어링 열화를 "즉시"로 켜면 ×60에서 약 2.5분 뒤에 알람이 켜진다 (점수 평활 6시간 + 30분 연속 조건).
+
+| 단계 | 뜻 |
+|---|---|
+| 판정 준비 중 | 아직 판정한 구간이 없다. 부하 운전이 10분 이어진 뒤의 10분 구간부터 판정한다 |
+| 정상 | 점수 0.7 미만 |
+| 관찰 | 점수 0.7 이상. 알람은 아니며 막대 색만 바뀐다 (홈 알림 카드에는 띄우지 않음) |
+| 이상 징후 | 알람. 홈 화면 알림 카드에 컨트롤러 경고 다음 순서로 뜬다 |
+| 판정 대상 없음 | 그 고장을 볼 신호가 없다 (실물에 없는 신호) |
+
+기본 모델 `models/nbm_v2.json`은 저장소에 넣었다 (`data/`는 git에서 빠지므로). 새로 학습한 모델은
+`config/pdm.yaml`의 `anomaly_model`을 바꿔 쓴다.
+
 ### 대시보드 화면
 
 왼쪽 아이콘 메뉴로 이동한다. 색상 테마는 `.streamlit/config.toml`에서 읽으므로 반드시 프로젝트 폴더에서 실행한다.
@@ -281,10 +306,11 @@ v0 시험용 개체(8, 9, 학습에 쓰지 않음)에 한 번 채점한 결과 (
 | 홈 | 조치할 항목, 최근 하루 이벤트, 30일 가용률·에너지, 설비 그림, 정비 건수 |
 | 장비 | 장비 카드와 현재 값, 가동 현황, 이벤트 이력 |
 | 추세 | 신호별 실시간 그래프 |
+| 진단 | 이상탐지 판정: 고장별 상태(정상·관찰·이상 징후), 점수 추세, 정상 예상값과 실측값, 알람 이력 |
 | 정비 | 운전 시간 기준 정비 항목별 상태 |
 | 에너지 | 전력량, 공기량, CO₂, 비용과 일별 추이 (7일·30일) |
 | 보고서 | 일별 집계와 측정 데이터 CSV 내려받기 |
-| 고장 시험 | 고장별 ON/OFF, 알람 리셋 (`allow_fault_test: true`일 때만) |
+| 고장 시험 | 고장별 ON/OFF, 알람 리셋, 같은 고장의 탐지 결과 (`allow_fault_test: true`일 때만) |
 
 등급 기준, 정비 주기, CO₂ 계수, 전기 단가는 `config/pdm.yaml`에 있으며 **모두 임시값이다.**
 
@@ -312,14 +338,15 @@ v0 시험용 개체(8, 9, 학습에 쓰지 않음)에 한 번 채점한 결과 (
 | `variation.yaml` | 개체 간 차이의 흔들림 폭 (`--unit`, 추정치) |
 | `fault_panel.yaml` | 고장 시험용 가상 장치의 주소와 진행 속도 |
 | `simulator.yaml` | 시뮬레이터 주소·포트, 배속, 난수 시드, 개체 번호, 고장 시나리오, 라벨 폴더 |
-| `pdm.yaml` | 수집 대상 주소·포트, 폴링 주기, DB 경로 |
+| `pdm.yaml` | 수집 대상 주소·포트, 폴링 주기, DB 경로, 이상탐지 모델 파일 |
 | `batch.yaml` | 학습 데이터 일괄 생성: 개체 범위(학습/시험), 시나리오, 반복 횟수, 종료 조건 |
 | `anomaly.yaml` | 이상탐지 모델: 구간 길이, 판정 대상(신호·방향·고장 종류·평활 시간), 기준값 규칙 |
 
 ## 구조
 
 - `simulator/`: 시나리오·고장 주입기(`faults.py`) → 제어기 → 물리 모델 → 센서 → Modbus TCP 서버, 정답 라벨 로그(`labels.py`), 개체 간 차이(`variation.py`)
-- `pdm/`: 수집기 → SQLite → 집계(`analytics.py`, `history.py`) → 대시보드(`dashboard.py`, `views/`), 운전 명령 전송(`commander.py`), 고장 시험 명령(`fault_test.py`)
+- `pdm/`: 수집기 → SQLite → 집계(`analytics.py`, `history.py`) → 대시보드(`dashboard.py`, `views/`), 운전 명령 전송(`commander.py`), 고장 시험 명령(`fault_test.py`),
+  탐지기(`detector.py`, SQLite → 이상탐지 → SQLite)와 화면용 판정 상태(`diagnosis.py`)
 - `launcher.py`: 위 프로세스들을 한 번에 실행
 - `pdm/anomaly/`: 이상탐지 모델. 구간 평균(`features.py`), 정상 거동 모델의 학습·판정·저장(`model.py`). 정답은 모른다.
 - `scoring/`: 채점. 정답 시점(`truth.py`), 알람 형식(`alarms.py`), 지표와 결과(`score.py`), 기준선(`baseline.py`).

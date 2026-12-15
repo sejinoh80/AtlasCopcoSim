@@ -123,15 +123,33 @@ class NormalBehaviorModel:
     # ---- 판정 ----
     def scores(self, df: pd.DataFrame) -> pd.DataFrame:
         """구간마다 대상별 평활 점수 (기준값으로 나눈 값, 1 이상이면 기준 초과)."""
-        win = self.windows(df)
+        return self.score_windows(self.windows(df))
+
+    def score_windows(self, win: pd.DataFrame) -> pd.DataFrame:
         out = pd.DataFrame(index=win.index)
         for t in self.usable(win.columns):
             out[t.name] = self._smoothed(win, t) / t.threshold
         return out
 
+    def explain(self, win: pd.DataFrame) -> pd.DataFrame:
+        """구간마다 대상별 실측값, 정상 예상값, 점수. 열: ts, target, measured, expected, score"""
+        parts = []
+        for t in self.usable(win.columns):
+            expected = design(win) @ np.asarray(t.coef)
+            parts.append(pd.DataFrame({
+                "ts": win.index.to_numpy(dtype=float), "target": t.name,
+                "measured": evaluate(win, t.signal).to_numpy(), "expected": expected,
+                "score": self._smoothed(win, t) / t.threshold,
+            }))
+        cols = ["ts", "target", "measured", "expected", "score"]
+        return pd.concat(parts, ignore_index=True)[cols] if parts else pd.DataFrame(columns=cols)
+
     def detect(self, df: pd.DataFrame) -> list[Alarm]:
         """측정값(한 대의 시계열) → 알람 구간 목록. 대상마다 따로 켜고 끈다."""
-        scores = self.scores(df)
+        return self.alarms(self.scores(df))
+
+    def alarms(self, scores: pd.DataFrame) -> list[Alarm]:
+        """대상별 점수(인덱스 = 구간 끝 시각) → 알람 구간 목록."""
         alarms: list[Alarm] = []
         persist, release = self.cfg["persist_windows"], self.cfg["release_ratio"]
         fault = {t.name: t.fault for t in self.targets}

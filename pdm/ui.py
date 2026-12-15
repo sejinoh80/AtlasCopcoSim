@@ -13,7 +13,9 @@ import streamlit as st
 
 from common.config import ROOT, load_yaml
 from common.register_map import RegisterMap
+from pdm import diagnosis
 from pdm.analytics import Service, Summary, service_status, summarize
+from pdm.detector import Results, read_results
 from pdm.history import DAY_S, Day, recent_days
 from pdm.storage import read_first_ts, read_latest, read_since
 
@@ -91,6 +93,11 @@ class Data:
         return recent_days(count, self.last["ts"], self.time_scale, offset, load)
 
     @cached_property
+    def anomaly(self) -> Results | None:
+        """탐지기 결과. 탐지기가 이 DB를 처리한 적이 없으면 None."""
+        return read_results(self.path)
+
+    @cached_property
     def services(self) -> list[Service]:
         c = self.cfg["home"]
         return service_status(
@@ -159,10 +166,18 @@ def notices(
 
 
 def data_notices(data: Data) -> list[tuple[str, str, str]]:
-    return notices(
+    items = notices(
         data.last, data.age_s, data.today_summary, data.services, data.cfg["home"],
         data.regmap.fault_codes,
     )
+    return with_anomaly(items, diagnosis.notices(data.anomaly, data.regmap, data.last["ts"]))
+
+
+def with_anomaly(items: list[tuple[str, str, str]], anomaly: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    """예지보전 이상 징후는 컨트롤러 경고와 데이터 끊김 다음, 정비 안내보다 앞에 둔다."""
+    first = {"경고·고장", "데이터 수신 끊김"}
+    at = next((i for i, (_, title, _) in enumerate(items) if title not in first), len(items))
+    return items[:at] + anomaly + items[at:]
 
 
 # --- 화면 조각 ------------------------------------------------------------
