@@ -5,8 +5,9 @@ import pytest
 
 from common.config import load_yaml
 from simulator.controller import FAULT_TRIP_ELEMENT_TEMP, State
-from simulator.machine import Machine
+from simulator.machine import Machine, run_streams
 from simulator.physics import Compressor
+from simulator.scenario import Scenario
 
 
 def make(demand: float, **controller):
@@ -14,8 +15,8 @@ def make(demand: float, **controller):
     machine_cfg = load_yaml("ga_vsd.yaml")
     machine_cfg["controller"] |= controller
     scenario = copy.deepcopy(load_yaml("scenario.yaml"))
-    scenario["demand"] |= {"profile": [[0, demand]], "fluctuation": 0}
-    scenario["ambient"]["amplitude_c"] = 0
+    scenario["demand"] |= {"profile": [[0, demand]], "fluctuation": 0, "level_sd": 0}
+    scenario["ambient"] |= {"amplitude_c": 0, "weather_sd_c": 0}
     return Machine(machine_cfg, scenario, seed=1)
 
 
@@ -160,3 +161,44 @@ def test_alarm_reset_waits_until_cool_then_needs_run_command():
     assert m.controller.fault == 0
     m.controller.set_run(True)
     assert run(m, 600) == [State.STARTING, State.LOADED]
+
+
+def scenario_with(**demand):
+    cfg = copy.deepcopy(load_yaml("scenario.yaml"))
+    cfg["demand"] |= {"profile": [[0, 10.0]], "fluctuation": 0, "level_sd": 0} | demand
+    cfg["ambient"] |= {"amplitude_c": 0, "weather_sd_c": 0}
+    return cfg
+
+
+def test_weekend_lowers_demand():
+    """월요일 6시에 시작하면 닷새 뒤가 토요일이다. 주말에는 수요가 weekend_factor배다."""
+    s = Scenario(scenario_with(weekend_factor=0.3, scale=0.9), np.random.default_rng(1))
+    assert s.weekday(0) == 0 and s.weekday(18 * 3600) == 1
+    day = 86400
+    assert [s.weekday(4 * day + 17 * 3600), s.weekday(4 * day + 18 * 3600)] == [4, 5]
+    assert s.step(0, 1)[0] == pytest.approx(9.0)
+    assert s.step(5 * day, 1)[0] == pytest.approx(9.0 * 0.3)
+    assert s.step(7 * day, 1)[0] == pytest.approx(9.0)
+
+
+def test_slow_drifts_have_configured_spread():
+    """생산량·날씨 변동은 설정한 표준편차로 며칠에 걸쳐 오르내린다. 난수열이 없으면 꺼진다."""
+    cfg = scenario_with()
+    cfg["demand"] |= {"level_sd": 0.1, "level_tau_h": 2, "weekend_days": []}
+    cfg["ambient"] |= {"weather_sd_c": 3.0, "weather_tau_h": 2}
+    s = Scenario(cfg, np.random.default_rng(1), np.random.default_rng(2))
+    demand, ambient = np.array([s.step(t, 60) for t in range(0, 2000 * 3600, 60)]).T
+    assert np.std(demand / 10.0) == pytest.approx(0.1, rel=0.15)
+    assert np.std(ambient) == pytest.approx(3.0, rel=0.15)
+    assert abs(np.mean(ambient) - cfg["ambient"]["mean_c"]) < 0.5
+    off = Scenario(cfg, np.random.default_rng(1))
+    assert off.step(0, 1) == (pytest.approx(10.0), cfg["ambient"]["mean_c"])
+
+
+def test_new_random_stream_keeps_the_old_ones():
+    """생산량·날씨 난수열을 더해도 수요·잡음·고장 난수열은 그대로다 (같은 시드의 이전 데이터와 맞는다)."""
+    old = np.random.SeedSequence(7).spawn(3)
+    new = run_streams(7)
+    assert len(new) == 4
+    for a, b in zip(old, new):
+        assert (a.generate_state(4) == b.generate_state(4)).all()

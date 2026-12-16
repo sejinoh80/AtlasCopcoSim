@@ -1,6 +1,6 @@
 """학습 데이터 일괄 생성: uv run python -m datagen.batch [--config batch.yaml] [--name v1] [--workers 4] [--dry-run]
 
-config/batch.yaml의 개체 × 고장 시나리오 × 반복 횟수만큼 실행을 만들어 여러 코어로 나눠 돌린다.
+config/batch.yaml의 구분(학습·시험 조건)마다 개체 × 고장 시나리오 × 반복 횟수만큼 실행을 만들어 여러 코어로 나눠 돌린다.
 결과는 data/batches/<이름>/ 에 모인다.
   runs/run0001.sqlite      측정값 (수집기 DB와 같은 형식). 파일 이름에 정답을 넣지 않는다
   labels/run0001_cooler.*  정답 라벨 CSV와 실행 조건 JSON
@@ -19,18 +19,21 @@ import os
 import time
 import zlib
 from dataclasses import asdict, fields
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 
 from common.config import ROOT, load_yaml
 from datagen.generate import EndRule, RunResult, RunSpec, generate, paths
+from simulator.faults import GIVE_UP_RATIO
 from simulator.machine import load_configs
 
 log = logging.getLogger("datagen")
 
 BATCH_DIR = ROOT / "data" / "batches"
 BYTES_PER_ROW = 100  # 측정 DB 한 행의 대략적인 크기 (실측 약 96 B)
+MIN_DUTY = 0.8  # --dry-run 추정용 모터 가동률 하한 (개체 8대 2주 실측 0.81~0.88). 열화는 모터가 돌 때만 진행한다
 RESULT_FIELDS = ["status", "end_reason", "sim_h", "rows", "wall_s"]
 MANIFEST_FIELDS = [f.name for f in fields(RunSpec)] + RESULT_FIELDS + ["database", "labels"]
 
@@ -41,27 +44,52 @@ def run_seed(base: int, unit: int, scenario: str, repeat: int) -> int:
     return int(seq.generate_state(1)[0])
 
 
+def splits(cfg: dict) -> dict[str, tuple[list[int], list[str]]]:
+    """구분별 ([처음, 끝] 개체, 시나리오). 설정은 둘 중 한 형식이다.
+
+    splits: {이름: {units: [처음, 끝], scenarios: [...]}}   구분마다 시나리오가 다르다 (v1부터)
+    units: {이름: [처음, 끝]} + scenarios: [...]             모든 구분이 같은 시나리오 (v0)
+    """
+    if "splits" in cfg:
+        if "units" in cfg or "scenarios" in cfg:
+            raise ValueError("splits와 units·scenarios를 함께 쓰지 않는다")
+        return {name: (s["units"], s["scenarios"]) for name, s in cfg["splits"].items()}
+    return {name: (units, cfg["scenarios"]) for name, units in cfg["units"].items()}
+
+
 def plan(cfg: dict, scenarios: dict) -> list[RunSpec]:
     """설정에서 실행 목록을 만든다. 순서와 run_id는 설정이 같으면 항상 같다."""
-    unknown = [s for s in cfg["scenarios"] if s not in scenarios]
-    if unknown:
-        raise ValueError(f"config/faults.yaml에 없는 시나리오: {', '.join(unknown)}")
     seen: dict[int, str] = {}
     runs = []
-    for split, (first, last) in cfg["units"].items():
+    for split, ((first, last), names) in splits(cfg).items():
+        unknown = [s for s in names if s not in scenarios]
+        if unknown:
+            raise ValueError(f"config/faults.yaml에 없는 시나리오: {', '.join(unknown)}")
+        if len(set(names)) != len(names):
+            raise ValueError(f"{split}: 시나리오가 겹침")
         if not 0 <= first <= last:
             raise ValueError(f"units.{split}: [처음, 끝]이고 0 이상이어야 함")
         for unit in range(first, last + 1):
-            if unit in seen:
+            if unit in seen:  # 학습용 기계가 시험에 섞이지 않게 한다
                 raise ValueError(f"개체 {unit}이(가) {seen[unit]}과 {split}에 모두 있음")
             seen[unit] = split
-            for scenario in cfg["scenarios"]:
+            for scenario in names:
                 for repeat in range(cfg["repeats"]):
                     runs.append((split, unit, scenario, repeat))
     return [
         RunSpec(f"run{i:04d}", split, unit, scenario, repeat, run_seed(cfg["seed"], unit, scenario, repeat))
         for i, (split, unit, scenario, repeat) in enumerate(runs, 1)
     ]
+
+
+def check_weekday(cfg: dict, sources: dict) -> None:
+    """start_date의 요일이 시나리오의 시작 요일과 같아야 저장 시각의 요일과 시뮬레이터의 주말이 맞는다."""
+    want = sources["scenario"].get("start_weekday", 0)
+    got = date.fromisoformat(cfg["start_date"]).weekday()
+    if got != want:
+        raise ValueError(
+            f"start_date {cfg['start_date']}의 요일({got})이 scenario.yaml의 start_weekday({want})와 다릅니다"
+        )
 
 
 def load_sources() -> dict:
@@ -123,6 +151,7 @@ def _work(args: tuple) -> RunResult:
 def run_batch(cfg: dict, batch_dir: Path, workers: int, sources: dict | None = None) -> list[RunResult]:
     """끝나지 않은 실행을 모두 만든다. 이번에 만든 실행의 결과를 돌려준다."""
     sources = sources or load_sources()
+    check_weekday(cfg, sources)
     runs = plan(cfg, sources["faults"]["scenarios"])
     prepare(batch_dir, cfg, sources)
     manifest = batch_dir / "manifest.csv"
@@ -168,24 +197,44 @@ def run_batch(cfg: dict, batch_dir: Path, workers: int, sources: dict | None = N
     return made
 
 
+def _upper(value) -> float:
+    return max(value) if isinstance(value, list) else value
+
+
+def longest_h(faults: list[dict], end: EndRule) -> float:
+    """시나리오 한 실행의 시뮬레이션 시간 상한 추정 [h].
+
+    고장마다 시작 + 진행 기간 × GIVE_UP_RATIO(한계에 끝내 못 닿을 때 포기하는 시점) ÷ 가동률 하한 + after_faults_h.
+    """
+    if not faults:
+        return min(end.normal_h, end.max_h)
+    worst = max(_upper(f["start_h"]) + _upper(f["duration_h"]) * GIVE_UP_RATIO / MIN_DUTY for f in faults)
+    return min(worst + end.after_faults_h, end.max_h)
+
+
 def describe(cfg: dict, batch_dir: Path, sources: dict) -> None:
     """--dry-run: 실행 목록 요약과 디스크 사용량 상한."""
-    runs = plan(cfg, sources["faults"]["scenarios"])
+    check_weekday(cfg, sources)
+    scenarios = sources["faults"]["scenarios"]
+    runs = plan(cfg, scenarios)
     old = read_manifest(batch_dir / "manifest.csv")
     pending = [s for s in runs if old.get(s.run_id, {}).get("status") != "done"]
     end = EndRule(**cfg["end"])
     print(f"결과 폴더: {batch_dir}")
-    for split in cfg["units"]:
+    total_h = 0.0
+    for split, (_, names) in splits(cfg).items():
         units = sorted({s.unit for s in runs if s.split == split})
-        print(f"  {split}: 개체 {units[0]}~{units[-1]} ({len(units)}대)")
-    print(f"  시나리오 {len(cfg['scenarios'])}개 × 반복 {cfg['repeats']}회 → 전체 {len(runs)}회, 남은 {len(pending)}회")
-    hours = sum(
-        min(end.normal_h, end.max_h) if not sources["faults"]["scenarios"][s.scenario] else end.max_h
-        for s in pending
-    )
-    size = hours * 3600 / cfg["sample_s"] * BYTES_PER_ROW
-    print(f"  남은 실행의 시뮬레이션 시간 최대 {hours:,.0f} h, 디스크 최대 약 {size / 1e9:.1f} GB")
-    print("  (고장 시나리오는 대개 max_h 전에 끝나므로 실제로는 이보다 적다)")
+        left = [s for s in pending if s.split == split]
+        hours = sum(longest_h(scenarios[s.scenario], end) for s in left)
+        total_h += hours
+        print(
+            f"  {split}: 개체 {units[0]}~{units[-1]} ({len(units)}대) × 시나리오 {len(names)}개 × 반복 {cfg['repeats']}회"
+            f" = {len(units) * len(names) * cfg['repeats']}회, 남은 {len(left)}회, 최대 {hours:,.0f} h"
+        )
+    size = total_h * 3600 / cfg["sample_s"] * BYTES_PER_ROW
+    print(f"  전체 {len(runs)}회, 남은 {len(pending)}회")
+    print(f"  남은 실행의 시뮬레이션 시간 최대 {total_h:,.0f} h, 디스크 최대 약 {size / 1e9:.1f} GB")
+    print(f"  (가동률 {MIN_DUTY:g}과 한계에 끝내 못 닿는 경우로 잡은 상한이라 실제로는 이보다 적다)")
 
 
 def main() -> None:

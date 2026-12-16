@@ -56,7 +56,8 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 시드 옵션(`--seed`), 실행별 DB 분리(`data/runs/`)
   - [x] 개체 간 차이·고장 진행 속도 랜덤화 (여러 "가짜 GA"). `--unit`, `config/variation.yaml`, `faults.yaml`의 범위, 실행 조건 JSON(`data/labels/*.json`)
   - [x] 고속 자동 수집 (`datagen/`, `config/batch.yaml`, `data/batches/`). Modbus 원칙의 예외, 위 "결정된 사항" 참고
-  - [ ] 데이터 모으기 (랜덤화한 뒤에 한다)
+  - [x] 정식 데이터셋 v1 정의 (`docs/dataset.md`, `config/batch.yaml`). 3단계 남은 보정은 기다리지 않는다(바뀌면 v2). 구분 넷 `train`·`test`·`test_curves`·`test_long`(구분마다 처음 보는 개체, `batch.yaml`의 `splits`), 공장 환경 변동(`variation.yaml`의 `site`: 평균 기온·수요 수준·주말 가동, `scenario.yaml`: 날씨·생산량 변동·주말), 열화 기간을 늘린 `*_long` 시나리오, RUL 채점의 "고장 시점 없이 끝난 고장 실행" 틀린 추정 비율
+  - [ ] v1 생성 (`uv run python -m datagen.batch` → `data/batches/v1/`)
 - [ ] 5단계: 이상탐지
   - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
   - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (개체별 시운전 정상 데이터는 쓰지 않음)
@@ -69,11 +70,11 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 진행 곡선을 바꾼 데이터로 강건성 시험 (`faults.yaml`의 `curve`: S자·두 속도, `config/batch_curves.yaml` → `v0_curves`). S자는 모두 일찍, 꺾이기 전 두 속도는 크게 늦게 예측한다. 결과와 2차 모델 후보는 `docs/rul.md`
   - [x] 탐지기·대시보드 연결 (탐지기가 같은 구간 평균으로 계산해 `rul_*` 표에 쓴다. 진단·홈·정비·고장 시험 화면. 기본 모델 `models/rul_v2.json`, RUL 모델 속 이상탐지 모델이 `anomaly_model`과 같아야 켜진다)
 - [ ] 7단계: 모델 비교 (전통 머신러닝, 딥러닝). 5·6단계의 자체 모델과 같은 데이터셋(v1)·같은 채점 프로그램으로 비교해 실물에 쓸 모델을 정한다
-  - 고장 시점 정의 적용과 정식 데이터셋 v1 뒤에 한다. 비교 모델도 알람(`scoring/alarms.py`)·RUL 예측(`scoring/predictions.py`) 형식으로만 내고 정답을 읽지 않는다
+  - 정식 데이터셋 v1(`docs/dataset.md`) 생성 뒤에 한다. 자체 모델(`nbm`, `rul`)도 v1 `train`으로 다시 학습해 비교한다. 비교 모델도 알람(`scoring/alarms.py`)·RUL 예측(`scoring/predictions.py`) 형식으로만 내고 정답을 읽지 않는다
   - 새 의존성(scikit-learn, PyTorch 등)은 이 단계에서 `uv add`로 더한다
   - [ ] 이상탐지: 전통 머신러닝(예: Isolation Forest, 부스팅 회귀 정상 거동 모델)과 딥러닝(예: 오토인코더, LSTM)을 `nbm`과 비교
   - [ ] RUL: 전통 머신러닝(부스팅, 랜덤포레스트)과 딥러닝(LSTM, 1D-CNN)을 자체 모델·`mean` 기준선과 비교
-  - [ ] 평가 조건: 처음 보는 개체, 진행 곡선을 바꾼 데이터, 열화 기간을 바꾼 데이터(시뮬레이터의 열화 속도를 외우는지 확인. 실물은 몇 주~몇 달이다)
+  - [ ] 평가 조건: 처음 보는 개체(`test`), 진행 곡선을 바꾼 데이터(`test_curves`), 열화 기간을 바꾼 데이터(`test_long`. 시뮬레이터의 열화 속도를 외우는지 확인. 실물은 몇 주~몇 달이다)
 - [ ] 8단계: 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험)
   - [ ] 토출량(FAD)이 유량계 실측인지 회전수로 계산한 값인지 확인. 계산값이면 에어 필터 막힘을 정상 거동 모델로 잡을 수 없다
   - [ ] 진동 신호 유무 확인. 없으면 베어링 열화용 4-20 mA 센서 추가 검토
@@ -152,7 +153,7 @@ AtlasCopcoSim/
   .venv/           # uv가 생성, git 제외
   .streamlit/      # 대시보드 색상 테마
   launcher.py      # 시뮬레이터 + 수집기 + 탐지기 + 대시보드를 한 번에 실행
-  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch(_curves), anomaly, rul (.yaml)
+  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch(정식 v1), batch_curves(v0 시절), anomaly, rul (.yaml)
   common/          # 양쪽이 함께 쓰는 설정 로딩과 레지스터 변환 (config.py, register_map.py, fault_panel.py)
   simulator/       # scenario.py, physics.py, controller.py, faults.py, variation.py, machine.py, labels.py, modbus_server.py, main.py
   pdm/             # collector.py, storage.py, detector.py, diagnosis.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
@@ -164,7 +165,7 @@ AtlasCopcoSim/
                    # RUL 채점·학습·적용 (predictions.py, score_rul.py, baseline_rul.py, train_rul.py, predict_rul.py). 정답을 읽는 유일한 곳. 모델은 alarms.py·predictions.py만 쓴다
   models/          # 기본 이상탐지·RUL 모델 (nbm_v2.json, rul_v2.json, 이전 rul_v1.json. git에 포함. config/pdm.yaml의 anomaly_model, rul_model)
   tests/
-  docs/            # 상세 문서(dashboard, architecture, faults, anomaly, rul .md)와 그림(architecture.svg, screenshots/). README에는 소개·설치·실행만 둔다
+  docs/            # 상세 문서(dashboard, architecture, faults, anomaly, rul, dataset .md)와 그림(architecture.svg, screenshots/). README에는 소개·설치·실행만 둔다
   data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), models/(학습한 이상탐지·RUL 모델), detections/(모델 알람), predictions/(RUL 예측), scores/(채점 결과)
 ```
 

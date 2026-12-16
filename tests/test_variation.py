@@ -5,10 +5,11 @@ import pytest
 from common.config import load_yaml
 from simulator.controller import FAULT_NONE, State
 from simulator.machine import Machine
-from simulator.variation import CLIP_SIGMA, make_unit
+from simulator.variation import CLIP_SIGMA, make_site, make_unit
 
 BASE = load_yaml("ga_vsd.yaml")
 VAR = load_yaml("variation.yaml")
+SCENARIO = load_yaml("scenario.yaml")
 
 
 def value(cfg: dict, path: str):
@@ -105,10 +106,50 @@ def test_sensor_offset_shifts_readings():
 def test_every_unit_runs_normally_at_peak(unit):
     """개체가 달라도 정상이면 한낮 피크 수요에서 압력을 지키고 경고가 없다."""
     scenario = copy.deepcopy(load_yaml("scenario.yaml"))
-    scenario["demand"] |= {"profile": [[0, 11.9]], "fluctuation": 0}
-    scenario["ambient"] |= {"mean_c": 29, "amplitude_c": 0}
+    scenario["demand"] |= {"profile": [[0, 11.9]], "fluctuation": 0, "level_sd": 0}
+    scenario["ambient"] |= {"mean_c": 29, "amplitude_c": 0, "weather_sd_c": 0}
     m = Machine(make_unit(BASE, VAR, unit)[0], scenario, seed=1)
     for _ in range(4 * 3600):
         m.step()
     assert m.controller.state is State.LOADED and m.controller.fault == FAULT_NONE
     assert m.true_values()["discharge_pressure"] == pytest.approx(7.0, abs=0.05)
+
+
+def test_site_follows_unit_and_base_is_untouched():
+    before = copy.deepcopy(SCENARIO)
+    assert make_site(SCENARIO, VAR, None) == (SCENARIO, {})
+    assert make_site(SCENARIO, VAR | {"site": {}}, 3) == (SCENARIO, {})
+    a, b = make_site(SCENARIO, VAR, 3), make_site(SCENARIO, VAR, 3)
+    assert a == b and SCENARIO == before
+    sites = [make_site(SCENARIO, VAR, u)[0] for u in range(20)]
+    for path, spec in VAR["site"].items():
+        got = [value(cfg, path) for cfg in sites]
+        low, high = spec["range"]
+        assert all(low <= g <= high for g in got), path
+        assert len(set(got)) > 10 and not all(isinstance(g, int) for g in got), path
+
+
+def test_site_does_not_change_the_machine():
+    """공장 난수열은 기계 난수열과 따로라, site를 더해도 같은 개체 번호는 같은 기계다."""
+    without = VAR | {"site": {}}
+    assert make_unit(BASE, VAR, 5) == make_unit(BASE, without, 5)
+
+
+def test_bad_site_is_rejected():
+    with pytest.raises(ValueError):
+        make_site(SCENARIO, VAR | {"site": {"ambient.no_such": {"abs": 1}}}, 0)
+    with pytest.raises(ValueError):
+        make_site(SCENARIO, VAR, -1)
+
+
+def test_hottest_site_runs_without_warning():
+    """가장 더운 공장(평균 기온 상한 + 하루 변화 상한 + 날씨 +2σ)의 피크 수요에서도 정상 기계는 경고가 없다."""
+    a = SCENARIO["ambient"]
+    hottest = VAR["site"]["ambient.mean_c"]["range"][1] + VAR["site"]["ambient.amplitude_c"]["range"][1]
+    scenario = copy.deepcopy(SCENARIO)
+    scenario["demand"] |= {"profile": [[0, 12.5]], "fluctuation": 0, "level_sd": 0}
+    scenario["ambient"] |= {"mean_c": hottest + 2 * a["weather_sd_c"], "amplitude_c": 0, "weather_sd_c": 0}
+    m = Machine(BASE, scenario, seed=1)
+    for _ in range(4 * 3600):
+        m.step()
+    assert m.controller.state is State.LOADED and m.controller.fault == FAULT_NONE

@@ -13,6 +13,7 @@
 | <a href="docs/faults.md"><b>고장 주입</b></a>
 | <a href="docs/anomaly.md"><b>이상탐지</b></a>
 | <a href="docs/rul.md"><b>RUL</b></a>
+| <a href="docs/dataset.md"><b>데이터셋 v1</b></a>
 | <a href="CLAUDE.md"><b>설계 배경</b></a> |
 </p>
 
@@ -32,6 +33,7 @@ GA 75 VSD+ 기준의 컴프레서 시뮬레이터와 예지보전(PdM) 파이프
 | [아키텍처와 코드 구조](docs/architecture.md) | 구성도 설명, 실물 GA 연결 방법, 설정 파일, 폴더 구조 |
 | [고장 주입](docs/faults.md) | 고장 시험 화면, `--faults` 시나리오, 정답 라벨, 여러 대의 가짜 GA(`--unit`) |
 | [학습 데이터, 채점, 이상탐지](docs/anomaly.md) | 학습 데이터 일괄 생성, 채점 지표, 정상 거동 모델, 실시간 탐지기 |
+| [정식 데이터셋 v1](docs/dataset.md) | 7단계 모델 비교용 데이터의 구성, 공장 환경 변동, 쓰는 규칙 |
 | [RUL (잔여 수명)](docs/rul.md) | 모델 방식 결정과 계획, 건강 지표와 추세 외삽, RUL 채점 지표, 결과 |
 | [설계 배경 (CLAUDE.md)](CLAUDE.md) | 프로젝트 목표, 결정 사항, 진행 상황, 개발 원칙 |
 

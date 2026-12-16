@@ -76,3 +76,16 @@ scenarios:
     - {fault: bearing,    start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: two_rate, knee: [0.4, 0.8], ratio: [3, 6]}
   oil_two_rate:
     - {fault: oil,        start_h: [12, 48], duration_h: [48, 120], scale: [0.8, 1.2], curve: two_rate, knee: [0.4, 0.8], ratio: [3, 6]}
+
+  # 열화 기간을 늘린 평가용 (v1의 test_long). 위 기본 시나리오와 시작·곡선·영향 크기는 같고 진행 기간만 2~10배다.
+  # 학습 데이터(48~120 h)의 열화 속도를 외운 모델인지 본다. 실물은 몇 주~몇 달이라 이쪽이 더 가깝다
+  air_filter_long:
+    - {fault: air_filter, start_h: [12, 48], duration_h: [240, 480], exponent: [1, 1.5], scale: [0.8, 1.2]}
+  oil_filter_long:
+    - {fault: oil_filter, start_h: [12, 48], duration_h: [240, 480], exponent: [1, 1.5], scale: [0.8, 1.2]}
+  cooler_long:
+    - {fault: cooler,     start_h: [12, 48], duration_h: [240, 480], exponent: [1, 1.5], scale: [0.8, 1.2]}
+  bearing_long:
+    - {fault: bearing,    start_h: [12, 48], duration_h: [240, 480], exponent: [2, 4],   scale: [0.8, 1.2]}
+  oil_long:
+    - {fault: oil,        start_h: [12, 48], duration_h: [240, 480], exponent: [1, 2],   scale: [0.8, 1.2]}

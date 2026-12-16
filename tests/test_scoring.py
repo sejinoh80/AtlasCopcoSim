@@ -149,6 +149,7 @@ def test_end_to_end_with_baselines(tmp_path):
     # 컨트롤러 경고를 탐지로 쓰는 기준선을 보므로 이전 정의(진행률 100%)로 만든다.
     # limit 정의에서는 온도 경고가 곧 고장 시점이라 controller 기준선이 미리 탐지할 수 없다
     src["faults"]["after_full"] = "hold"
+    src["variation"]["site"] = {}  # 공장 기온이 다르면 hot이 과열 정지에 닿지 않을 수 있다. 채점 규칙만 본다
     batch = tmp_path / "batch"
     run_batch(cfg, batch, workers=1, sources=src)
     assert batch_rule(batch) == "severity"

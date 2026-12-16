@@ -12,7 +12,9 @@ RUL 모델의 예측(data/predictions/<데이터셋>/<모델>/)을 정답(manife
 - 늦은 예측: 예측 RUL > 정답 RUL. 정비를 놓칠 수 있어 이른 예측보다 위험하다.
 - 예측 지평: 허용 범위 안의 예측이 고장 시점까지 끊기지 않고 이어진 시간. 길수록 일찍부터 믿을 만했다.
 - 정상 구간 추정 비율: 정상 구간 중 RUL 추정이 켜져 있던 시간의 비율. 정상인 기계에 RUL을 띄우는 모델을 걸러 낸다.
-- 고장 시점이 없는 고장 실행(실행이 먼저 끝남)은 RUL 지표에서 뺀다.
+- 고장 시점이 없는 고장 실행(열화가 한계 아래에서 멈췄거나 실행이 먼저 끝남)은 시점별 RUL 지표에서 빼고 따로 잰다.
+  틀린 추정: 고장 시작 ~ 실행 끝 중, 이어지고 있는 예측의 고장 예상 시각(예측 시각 + rul_h)이 실행 끝보다 이른 시간.
+  그때까지 고장이 나지 않았으므로 틀린 것이 확실하다. 실행 끝 뒤를 가리킨 예측은 맞는지 알 수 없어 세지 않는다.
 """
 
 import argparse
@@ -75,6 +77,10 @@ class RunScore:
     life_h: float | None = None  # 고장 수명 (고장 시점이 있을 때만)
     first_lambda: float | None = None  # 고장 구간에서 처음 추정이 켜진 시점 λ
     horizon_h: float | None = None  # 예측 지평
+    # 고장 시점 없이 끝난 고장 실행만: 고장 시작 ~ 실행 끝, 그중 추정이 켜진 시간, 틀린 것이 확실한 추정 시간
+    nofail_h: float | None = None
+    nofail_estimate_h: float | None = None
+    nofail_wrong_h: float | None = None
 
 
 def true_rul(truth: RunTruth, t: float) -> float:
@@ -118,6 +124,20 @@ def horizon(truth: RunTruth, timeline: Timeline, rules: Rules) -> float:
     return (truth.t_fail - good_from) / 3600
 
 
+def wrong_h(timeline: Timeline, start: float, end: float) -> float:
+    """start ~ end 중 고장 예상 시각이 end보다 이른 예측이 이어진 시간 [h]. end까지 고장이 없었을 때 쓴다.
+
+    예측 하나가 이어지는 동안 고장 예상 시각은 그대로다 (0에 닿은 뒤에는 '지금'이라 역시 end보다 이르다).
+    """
+    cuts = [start] + [p.ts for p in timeline.preds if start < p.ts < end] + [end]
+    total = 0.0
+    for a, b in zip(cuts, cuts[1:]):
+        p = timeline.at(a)
+        if p is not None and a + p.rul_h * 3600 < end:
+            total += b - a
+    return total / 3600
+
+
 def score_run(truth: RunTruth, preds: list[Prediction], rules: Rules) -> tuple[RunScore, list[PointScore]]:
     timeline = Timeline(preds)
     run = RunScore(
@@ -125,7 +145,12 @@ def score_run(truth: RunTruth, preds: list[Prediction], rules: Rules) -> tuple[R
         normal_h=(truth.normal_end - truth.run_start) / 3600,
         normal_estimate_h=timeline.active_h(truth.run_start, truth.normal_end),
     )
-    if truth.t_start is None or truth.t_fail is None:
+    if truth.t_start is None:
+        return run, []
+    if truth.t_fail is None:
+        run.nofail_h = (truth.run_end - truth.t_start) / 3600
+        run.nofail_estimate_h = timeline.active_h(truth.t_start, truth.run_end)
+        run.nofail_wrong_h = wrong_h(timeline, truth.t_start, truth.run_end)
         return run, []
     life = truth.t_fail - truth.t_start
     run.life_h = life / 3600
@@ -174,6 +199,8 @@ def summarize_runs(runs: list[RunScore]) -> dict:
     scored = [r for r in runs if r.life_h is not None]
     first = [r.first_lambda for r in scored if r.first_lambda is not None]
     normal_h = sum(r.normal_h for r in runs)
+    nofail = [r for r in runs if r.nofail_h is not None]
+    nofail_h = sum(r.nofail_h for r in nofail)
     return {
         "runs": len(runs),
         "scored": len(scored),
@@ -184,6 +211,9 @@ def summarize_runs(runs: list[RunScore]) -> dict:
         "horizon_ratio_median": median([r.horizon_h / r.life_h for r in scored]) if scored else None,
         "normal_h": normal_h,
         "normal_estimate_ratio": sum(r.normal_estimate_h for r in runs) / normal_h if normal_h else None,
+        "nofail_h": nofail_h,
+        "nofail_estimate_ratio": sum(r.nofail_estimate_h for r in nofail) / nofail_h if nofail_h else None,
+        "nofail_wrong_ratio": sum(r.nofail_wrong_h for r in nofail) / nofail_h if nofail_h else None,
     }
 
 
@@ -270,6 +300,22 @@ def report(runs: list[RunScore], point_rows: list[dict], run_rows: dict[str, dic
             f"| {g} | {rr['scored']} | {within_txt} | {_fmt(rr['first_lambda_median'], '.2f')} | {rr['never']} "
             f"| {hz} | {_fmt(rr['normal_estimate_ratio'], '.1%')} |"
         )
+    nofail = {g: rr for g, rr in run_rows.items() if rr["no_fail"]}
+    if nofail:
+        lines += [
+            "",
+            "## 고장 시점 없이 끝난 고장 실행",
+            "",
+            "열화가 한계 아래에서 멈췄거나 실행이 먼저 끝난 실행. 틀린 추정: 실행 끝 전에 고장 난다고 했는데 나지 않은 예측",
+            "",
+            "| 시나리오 | 실행 | 고장 시작 뒤 시간 | 추정이 켜진 비율 | 틀린 추정 비율 |",
+            "|---|---|---|---|---|",
+        ]
+        for g, rr in nofail.items():
+            lines.append(
+                f"| {g} | {rr['no_fail']} | {rr['nofail_h']:.0f} h | {_fmt(rr['nofail_estimate_ratio'], '.0%')} "
+                f"| {_fmt(rr['nofail_wrong_ratio'], '.0%')} |"
+            )
     never = [r for r in runs if r.life_h is not None and r.first_lambda is None]
     if never:
         lines += ["", "## 고장 시점까지 추정이 없던 실행", ""]

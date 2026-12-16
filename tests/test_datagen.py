@@ -7,10 +7,13 @@ import sqlite3
 import pytest
 
 from common.register_map import RegisterMap
-from datagen.batch import load_sources, plan, read_manifest, run_batch, run_seed
+from datagen.batch import (
+    MIN_DUTY, check_weekday, load_sources, longest_h, plan, read_manifest, run_batch, run_seed,
+)
 from datagen.generate import EndRule, RunSpec, generate, paths, record, start_ts
 from pdm.collector import Collector
 from simulator.controller import State
+from simulator.faults import GIVE_UP_RATIO
 from simulator.machine import create_machine
 from tests.test_pipeline import compressor_server, free_port
 from tests.test_register_map import VALUES
@@ -140,6 +143,45 @@ def test_plan():
         plan(batch_cfg(scenarios=["없음"]), scenarios)
     with pytest.raises(ValueError, match="모두 있음"):
         plan(batch_cfg(units={"train": [0, 3], "test": [3, 4]}), scenarios)
+
+
+def test_plan_with_scenarios_per_split():
+    """v1 형식: 구분마다 다른 시나리오. 시드는 구분과 무관하게 (개체, 시나리오, 반복)으로 정한다."""
+    scenarios = load_sources()["faults"]["scenarios"]
+    cfg = batch_cfg(splits={
+        "train": {"units": [0, 1], "scenarios": ["normal", "cooler"]},
+        "test_curves": {"units": [5, 5], "scenarios": ["cooler_s_curve"]},
+    })
+    del cfg["units"], cfg["scenarios"]
+    runs = plan(cfg, scenarios)
+    assert [(r.split, r.unit, r.scenario) for r in runs] == [
+        ("train", 0, "normal"), ("train", 0, "cooler"), ("train", 1, "normal"), ("train", 1, "cooler"),
+        ("test_curves", 5, "cooler_s_curve"),
+    ]
+    assert runs[-1].seed == run_seed(5, 5, "cooler_s_curve", 0)
+    with pytest.raises(ValueError, match="함께"):
+        plan(cfg | {"scenarios": ["normal"]}, scenarios)
+    cfg["splits"]["test_curves"]["units"] = [1, 2]
+    with pytest.raises(ValueError, match="모두 있음"):
+        plan(cfg, scenarios)
+    cfg["splits"]["test_curves"] = {"units": [5, 5], "scenarios": ["cooler", "cooler"]}
+    with pytest.raises(ValueError, match="겹침"):
+        plan(cfg, scenarios)
+
+
+def test_start_date_must_match_scenario_weekday():
+    src = load_sources()
+    check_weekday(batch_cfg(), src)  # 2026-01-05는 월요일
+    with pytest.raises(ValueError, match="요일"):
+        check_weekday(batch_cfg(start_date="2026-01-06"), src)
+
+
+def test_longest_run_estimate():
+    end = EndRule(after_faults_h=24, after_trip_h=1, normal_h=168, max_h=1000)
+    assert longest_h([], end) == 168
+    faults = [{"start_h": [12, 48], "duration_h": [48, 120]}, {"start_h": 10, "duration_h": 20}]
+    assert longest_h(faults, end) == pytest.approx(48 + 120 * GIVE_UP_RATIO / MIN_DUTY + 24)
+    assert longest_h([{"start_h": 0, "duration_h": 5000}], end) == 1000
 
 
 def test_batch_and_resume(tmp_path):

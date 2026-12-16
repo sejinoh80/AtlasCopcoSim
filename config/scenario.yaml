@@ -1,7 +1,10 @@
-# 공장 환경: 공기 수요와 주위 온도. 하루(24 h) 주기로 반복한다.
+# 공장 환경: 공기 수요와 주위 온도. 하루(24 h) 주기 위에 생산량·날씨의 느린 변동과 주말을 얹는다.
 # 수요는 ga_vsd.yaml의 기종 용량(13.49 m³/min)에 맞춘 값이다. 기종을 바꾸면 함께 조정한다.
+# 아래는 기준 공장이다. 개체 번호를 주면 공장마다 다른 값(평균 기온, 수요 수준, 주말 가동)을
+# config/variation.yaml의 site에서 뽑아 바꾼다.
 
 start_hour: 6.0                  # 시뮬레이션 시작 시각
+start_weekday: 0                 # 시작 요일 (0 월요일 ~ 6 일요일). 학습 데이터의 start_date(batch.yaml)와 같은 요일이어야 한다
 
 demand:
   # [시각(h), 수요(m³/min)] 사이를 선형 보간
@@ -21,8 +24,15 @@ demand:
     - [23.0, 1.0]                # 야간 최저 (최저 회전수 토출량 미만)
   fluctuation: 0.06              # 수요 변동 (프로필 대비 표준편차)
   fluctuation_tau_s: 180
+  scale: 1.0                     # 공장 수요 수준 (프로필 × scale)
+  level_sd: 0.08                 # 생산량의 느린 변동 (상대 표준편차). 날마다 가동 수준이 다르다
+  level_tau_h: 72
+  weekend_days: [5, 6]           # 토, 일
+  weekend_factor: 0.4            # 주말 수요 (평일 프로필 × 이 값)
 
 ambient:
   mean_c: 24
   amplitude_c: 5
   peak_hour: 15
+  weather_sd_c: 3.0              # 날씨에 따른 기온 변동 (표준편차). 며칠에 걸쳐 오르내린다
+  weather_tau_h: 48

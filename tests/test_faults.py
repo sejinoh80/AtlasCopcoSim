@@ -32,8 +32,8 @@ def injector(*specs: dict, seed: int | None = None, after_full: str = "hold") ->
 def steady(fault: str | None, demand: float = 8.0, hours: int = 3, ambient: float = 24) -> Machine:
     """일정한 수요에서 고장이 처음부터 100% 진행된 기계를 정상상태까지 돌린다."""
     scenario = copy.deepcopy(load_yaml("scenario.yaml"))
-    scenario["demand"] |= {"profile": [[0, demand]], "fluctuation": 0}
-    scenario["ambient"] |= {"mean_c": ambient, "amplitude_c": 0}
+    scenario["demand"] |= {"profile": [[0, demand]], "fluctuation": 0, "level_sd": 0}
+    scenario["ambient"] |= {"mean_c": ambient, "amplitude_c": 0, "weather_sd_c": 0}
     faults = injector({"fault": fault, "start_h": 0, "duration_h": 0.01}) if fault else None
     m = Machine(load_yaml("ga_vsd.yaml"), scenario, seed=1, faults=faults)
     for _ in range(hours * 3600):

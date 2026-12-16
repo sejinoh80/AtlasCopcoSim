@@ -104,9 +104,36 @@ def test_normal_runs_and_no_failure():
     normal = truth(scenario="normal", t_start=None, t_fail=None, faults=set(), severity_log={})
     run, points = score_run(normal, preds, RULES)
     assert (run.normal_h, run.normal_estimate_h, run.life_h, points) == (100, 5, None, [])
-    # 고장은 있는데 고장 시점 전에 실행이 끝났으면 RUL 지표에서 뺀다
+    # 고장은 있는데 고장 시점 전에 실행이 끝났으면 시점별 RUL 지표에서 뺀다
     run, points = score_run(truth(t_fail=None, fail_reason=""), preds, RULES)
     assert (run.life_h, points, run.normal_h) == (None, [], 20)
+    assert run.nofail_h == 80 and run.nofail_estimate_h == 0 and run.nofail_wrong_h == 0
+    assert normal_run_has_no_nofail(normal, preds)
+
+
+def normal_run_has_no_nofail(normal, preds) -> bool:
+    run, _ = score_run(normal, preds, RULES)
+    return run.nofail_h is None
+
+
+def test_no_failure_wrong_estimates():
+    """고장 시점 없이 100 h에 끝난 고장 실행 (20 h에 고장 시작). 100 h 전을 가리킨 예측만 틀린 것이 확실하다."""
+    stalled = truth(t_fail=None, fail_reason="")
+    preds = [
+        Prediction(30 * H, 50.0),   # 80 h에 고장 예상 → 30~60 h 틀림
+        Prediction(60 * H, 50.0),   # 110 h 예상 → 실행 끝 뒤라 모름
+        Prediction(70 * H, 10.0),   # 80 h 예상 → 70~90 h 틀림 (80 h 뒤 0이 되어도 계속 틀림)
+        Prediction(90 * H),         # 거둠
+    ]
+    run, points = score_run(stalled, preds, RULES)
+    assert points == [] and run.nofail_h == 80
+    assert run.nofail_estimate_h == pytest.approx(60)
+    assert run.nofail_wrong_h == pytest.approx(30 + 20)
+    point_rows, run_rows = summarize([run], [], RULES)
+    assert run_rows["cooler"]["nofail_wrong_ratio"] == pytest.approx(50 / 80)
+    assert run_rows["cooler"]["nofail_estimate_ratio"] == pytest.approx(60 / 80)
+    text = report([run], point_rows, run_rows, RULES, {"model": "m", "batch": "b", "split": "test", "failure": "limit"})
+    assert "고장 시점 없이 끝난" in text and "| cooler | 1 | 80 h | 75% | 62% |" in text
 
 
 def test_summary_and_report():

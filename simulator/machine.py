@@ -7,14 +7,17 @@ from simulator.controller import Controller
 from simulator.faults import FaultInjector
 from simulator.physics import Compressor
 from simulator.scenario import Scenario
-from simulator.variation import make_unit
+from simulator.variation import make_site, make_unit
 
 DT = 1.0  # 물리 모델 스텝 [s]
 
 
 def run_streams(seed: int | None) -> list[np.random.SeedSequence]:
-    """실행 시드에서 나눈 난수열: [수요 변동, 센서 잡음, 고장 진행]. 서로 영향을 주지 않는다."""
-    return np.random.SeedSequence(seed).spawn(3)
+    """실행 시드에서 나눈 난수열: [수요 변동, 센서 잡음, 고장 진행, 생산량·날씨]. 서로 영향을 주지 않는다.
+
+    뒤에 더한 난수열은 앞의 것을 바꾸지 않는다 (SeedSequence.spawn은 순서대로 같은 자식을 만든다).
+    """
+    return np.random.SeedSequence(seed).spawn(4)
 
 
 CONFIG_FILES = ("ga_vsd", "variation", "scenario", "faults")
@@ -30,8 +33,10 @@ class Machine:
         self, machine_cfg: dict, scenario_cfg: dict, seed: int | None = None,
         faults: FaultInjector | None = None,
     ):
-        demand_seed, sensor_seed, _ = run_streams(seed)
-        self.scenario = Scenario(scenario_cfg, np.random.default_rng(demand_seed))
+        demand_seed, sensor_seed, _, slow_seed = run_streams(seed)
+        self.scenario = Scenario(
+            scenario_cfg, np.random.default_rng(demand_seed), np.random.default_rng(slow_seed)
+        )
         self._rng = np.random.default_rng(sensor_seed)
         self._sensors = machine_cfg["sensors"]
         m = machine_cfg["machine"]
@@ -83,7 +88,8 @@ def create_machine(
     """
     c = configs or load_configs()
     machine_cfg, unit_info = make_unit(c["ga_vsd"], c["variation"], unit)
+    scenario_cfg, site = make_site(c["scenario"], c["variation"], unit)
     fault_rng = np.random.default_rng(run_streams(seed)[2])
     faults = FaultInjector(c["faults"], fault_scenario, fault_rng)
-    machine = Machine(machine_cfg, c["scenario"], seed, faults)
-    return machine, unit_info | {"faults": faults.plan_dict(), "after_full": faults.after_full}
+    machine = Machine(machine_cfg, scenario_cfg, seed, faults)
+    return machine, unit_info | {"site": site, "faults": faults.plan_dict(), "after_full": faults.after_full}
