@@ -161,7 +161,7 @@ uv run python -m scoring.score --batch v1 --detections nbm_v3 --split test   # t
 - **열화 기간:** `test_long`에서 모두 잡고, 선행 시간이 열화 기간에 맞춰 길어진다. 정상 거동 모델은 열화 속도를 외우지 않는다.
 - **오탐 5건은 모두 개체 209다.** 고장 전부터 `temp_gap`(오일 열화) 알람이 켜지는 기계로, 같은 알람이 이어져 "탐지"로 센 4회도
   고장 종류가 `oil`로 틀렸다. 개체 간 차이가 교차 검증에서 본 범위를 넘은 경우다. 기계별 시운전 정상 데이터를 쓰지 않는 공통 모델의 한계이며,
-  같은 개체 차이가 RUL 추정을 켜기도 한다 ([RUL v1 재학습](rul.md#v1-재학습-rul_v3)).
+  같은 개체 차이가 RUL 추정을 켜기도 했다 (`rul_v4`에서 고침, [RUL v1 재학습](rul.md#v1-재학습-rul_v3)).
 - 기본 모델(`config/pdm.yaml`의 `anomaly_model`)은 아직 `models/nbm_v2.json`이다. 7단계 비교 뒤 정한다.
 
 ### 실시간 탐지와 화면 (`pdm/detector.py`)

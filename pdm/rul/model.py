@@ -2,7 +2,7 @@
 
 1. 이상탐지 모델(정상 거동 모델)의 잔차를 대상마다 물리적인 건강 지표로 바꾼다 (health).
    기록 처음 baseline_h 동안의 중앙값을 빼서 그 기계의 0점에 맞춘다.
-2. 그 대상의 이상탐지 점수가 activate 이상이면 추정을 켠다.
+2. 그 대상의 이상탐지 점수가 activate 이상이면 추정을 켠다. activate_zero면 이 점수도 같은 구간으로 0점 보정한다.
 3. 지금까지의 건강 지표에 b × (운전 시간 - t0)^p 를 맞추고, 기준선에 닿는 운전 시간을 구한다 (fit_trend).
 4. 남은 운전 시간을 최근 가동률로 나눠 달력 시간으로 바꾼다. 대상이 여럿이면 가장 짧은 RUL을 낸다.
 
@@ -176,6 +176,27 @@ class RulModel:
             out[t.name] = scores[t.activate_with].max(axis=1)
         return out
 
+    def zeroed_scores(self, win: pd.DataFrame, start_ts: float) -> pd.DataFrame | None:
+        """0점 보정한 이상탐지 점수. 기록 처음 baseline_h의 잔차(σ 단위) 중앙값 z0을 뺀 잔차를 평활한 것과 같다.
+
+        평활(지수 이동 평균)은 0에서 시작하므로 EMA(z - z0) = EMA(z) - z0 × (1 - exp(-흐른 시간/τ))로 정확히 구한다.
+        개체 간 차이로 잔차가 원래 큰 기계가 고장 없이 추정을 켜지 않게 한다. 그 구간이 아직 안 끝났으면 None.
+        """
+        end = start_ts + self.cfg["baseline_h"] * 3600
+        if win.empty or win.index[-1] < end:
+            return None
+        scores = self.anomaly.score_windows(win)
+        early = win[win.index < end]
+        ts = win.index.to_numpy(dtype=float)
+        elapsed = ts - ts[0] + self.anomaly.cfg["window_s"]
+        for a in self.anomaly.usable(win.columns):
+            if a.name not in scores:
+                continue
+            z = a.direction * (evaluate(early, a.signal).to_numpy() - design(early) @ np.asarray(a.coef)) / a.sigma
+            z0 = float(np.median(z)) if len(z) else 0.0
+            scores[a.name] = scores[a.name] - z0 / a.threshold * (1 - np.exp(-elapsed / (a.tau_h * 3600)))
+        return scores
+
     def baseline(self, hi: pd.DataFrame, start_ts: float) -> pd.Series | None:
         """기록 처음 baseline_h의 중앙값. 그 구간이 아직 안 끝났으면 None."""
         end = start_ts + self.cfg["baseline_h"] * 3600
@@ -213,18 +234,26 @@ class RulModel:
         if win.empty or not targets:
             return []
         hi = self.health(win)
-        act = self.activation(self.anomaly.score_windows(win))
+        base_end = start_ts + self.cfg["baseline_h"] * 3600
+        zero = self.cfg.get("activate_zero", False)  # 이 항목이 없는 이전 모델은 보정 전 점수로 켠다
+        if zero:
+            scores = self.zeroed_scores(win, start_ts)
+            if scores is None:  # 0점을 아직 못 정했다 (그 전에는 어차피 추정을 내지 않는다)
+                return []
+        else:
+            scores = self.anomaly.score_windows(win)
+        act = self.activation(scores)
         ts = win.index.to_numpy(dtype=float)
         run_h = np.asarray(run_h_at(ts), dtype=float)
-        base_end = start_ts + self.cfg["baseline_h"] * 3600
         base = None
         on = {t.name: False for t in targets}
         level, release = self.cfg["activate"], self.cfg["activate"] * self.cfg["release"]
         out: list[Estimate] = []
         for i, now_ts in enumerate(ts):
-            for t in targets:
-                s = act[t.name].iat[i]
-                on[t.name] = s >= level if not on[t.name] else s >= release
+            if not (zero and now_ts < base_end):  # 0점 보정 점수는 0점을 정한 뒤부터 본다
+                for t in targets:
+                    s = act[t.name].iat[i]
+                    on[t.name] = s >= level if not on[t.name] else s >= release
             if now_ts <= since:
                 continue
             if base is None:

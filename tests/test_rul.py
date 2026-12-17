@@ -136,6 +136,40 @@ def test_no_estimate_when_healthy():
     assert RulModel(cfg, nbm()).estimate(frame(40)) == []
 
 
+def offset_frame(hours: float, offset_bar: float = 0.05, **kw) -> pd.DataFrame:
+    """개체 간 차이: 처음부터 오일 압력이 offset_bar 낮은 기계 (2.5σ → 점수 0.83, 알람 기준 1 아래·관찰 0.7 위)."""
+    df = frame(hours, **kw)
+    df["oil_pressure"] -= offset_bar
+    return df
+
+
+def test_zeroed_scores_equal_smoothing_the_zeroed_residual():
+    model = RulModel(rul_cfg(), nbm())
+    win = model.anomaly.windows(offset_frame(10))
+    start = 0.0
+    zeroed = model.zeroed_scores(win, start)
+    a = next(t for t in model.anomaly.targets if t.name == "oil_pressure")
+    early = win[win.index < start + model.cfg["baseline_h"] * H]
+    z0 = np.median(a.direction * (early["oil_pressure"].to_numpy() - 3.0) / a.sigma)
+    shifted = win.copy()
+    shifted["oil_pressure"] -= a.direction * z0 * a.sigma  # 잔차에서 z0을 뺀 것과 같은 입력
+    want = model.anomaly.score_windows(shifted)["oil_pressure"]
+    np.testing.assert_allclose(zeroed["oil_pressure"].to_numpy(), want.to_numpy(), atol=1e-9)
+    assert model.zeroed_scores(win[win.index < 1.5 * H], start) is None  # 0점 구간이 아직 안 끝났다
+
+
+def test_offset_machine_needs_wear_to_estimate():
+    healthy = offset_frame(30, wear_from_h=1000)
+    old = RulModel(rul_cfg(activate_zero=False), nbm())  # rul_v3까지: 보정 전 점수로 켠다
+    assert any(e.rul_h is not None for e in old.estimate(healthy))
+    new = RulModel(rul_cfg(), nbm())
+    assert new.cfg["activate_zero"]
+    assert [e for e in new.estimate(healthy) if e.rul_h is not None] == []
+    # 같은 기계가 실제로 열화하면 추정한다
+    worn = [e for e in new.estimate(offset_frame(40)) if e.rul_h is not None]
+    assert worn and all(e.fault == "oil_filter" for e in worn)
+
+
 def test_save_and_load(tmp_path, wear_run):
     df, est = wear_run
     model = RulModel(rul_cfg(), nbm(), info={"batch": "x"})
