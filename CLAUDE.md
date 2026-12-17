@@ -52,12 +52,12 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 제어·보호 설정 (설정 압력, 정지·재기동 압력, 온도 경고 110 °C·정지 120 °C)
   - [ ] 정상 운전 온도, 오일 압력, 진동, 정비 주기 (취급설명서 원본이나 실측 자료 필요)
   - [ ] 실물 Elektronikon의 경고·정지 목록 확인과 반영 (필터 차압, 정비 주기 타이머, 모터 과부하 등). 지금 시뮬레이터 컨트롤러는 엘리먼트 출구 온도 경고·정지만 있어, 기준선 `controller`는 시뮬레이터 기준의 바닥선이다
-- [ ] 4단계: 학습 데이터 준비
+- [x] 4단계: 학습 데이터 준비
   - [x] 시드 옵션(`--seed`), 실행별 DB 분리(`data/runs/`)
   - [x] 개체 간 차이·고장 진행 속도 랜덤화 (여러 "가짜 GA"). `--unit`, `config/variation.yaml`, `faults.yaml`의 범위, 실행 조건 JSON(`data/labels/*.json`)
   - [x] 고속 자동 수집 (`datagen/`, `config/batch.yaml`, `data/batches/`). Modbus 원칙의 예외, 위 "결정된 사항" 참고
   - [x] 정식 데이터셋 v1 정의 (`docs/dataset.md`, `config/batch.yaml`). 3단계 남은 보정은 기다리지 않는다(바뀌면 v2). 구분 넷 `train`·`test`·`test_curves`·`test_long`(구분마다 처음 보는 개체, `batch.yaml`의 `splits`), 공장 환경 변동(`variation.yaml`의 `site`: 평균 기온·수요 수준·주말 가동, `scenario.yaml`: 날씨·생산량 변동·주말), 열화 기간을 늘린 `*_long` 시나리오, RUL 채점의 "고장 시점 없이 끝난 고장 실행" 틀린 추정 비율
-  - [ ] v1 생성 (`uv run python -m datagen.batch` → `data/batches/v1/`)
+  - [x] v1 생성 (`uv run python -m datagen.batch` → `data/batches/v1/`. 404회, 91,045 h, 32 GB, 8코어 75분)
 - [ ] 5단계: 이상탐지
   - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
   - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (개체별 시운전 정상 데이터는 쓰지 않음)
@@ -72,6 +72,8 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - [ ] 7단계: 모델 비교 (전통 머신러닝, 딥러닝). 5·6단계의 자체 모델과 같은 데이터셋(v1)·같은 채점 프로그램으로 비교해 실물에 쓸 모델을 정한다
   - 정식 데이터셋 v1(`docs/dataset.md`) 생성 뒤에 한다. 자체 모델(`nbm`, `rul`)도 v1 `train`으로 다시 학습해 비교한다. 비교 모델도 알람(`scoring/alarms.py`)·RUL 예측(`scoring/predictions.py`) 형식으로만 내고 정답을 읽지 않는다
   - 새 의존성(scikit-learn, PyTorch 등)은 이 단계에서 `uv add`로 더한다
+  - [x] 자체 모델 v1 재학습·채점 (`nbm_v3`, `rul_v3`, `data/scores/v1/`. 기본 모델은 아직 `nbm_v2`·`rul_v2`). 결과는 `docs/anomaly.md`·`docs/rul.md`의 "v1 재학습"
+  - [ ] 정상인 기계에 RUL이 켜지는 문제 수정 (`test` 정상 구간 추정 13.4%, 개체 106·107 등. 켜는 조건이 0점 보정 전 점수라서. `docs/rul.md`). 비교 전에 한다
   - [ ] 이상탐지: 전통 머신러닝(예: Isolation Forest, 부스팅 회귀 정상 거동 모델)과 딥러닝(예: 오토인코더, LSTM)을 `nbm`과 비교
   - [ ] RUL: 전통 머신러닝(부스팅, 랜덤포레스트)과 딥러닝(LSTM, 1D-CNN)을 자체 모델·`mean` 기준선과 비교
   - [ ] 평가 조건: 처음 보는 개체(`test`), 진행 곡선을 바꾼 데이터(`test_curves`), 열화 기간을 바꾼 데이터(`test_long`. 시뮬레이터의 열화 속도를 외우는지 확인. 실물은 몇 주~몇 달이다)
