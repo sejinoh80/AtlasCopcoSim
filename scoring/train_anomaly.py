@@ -6,7 +6,7 @@
   (처음 보는 기계 역할, pdm.anomaly.model.NormalBehaviorModel.fit).
 결과: data/models/<이름>.json (config/anomaly.yaml의 설정과 학습한 계수·기준값)
 
---kind gbr|iforest: 7단계 비교 모델 (bench.anomaly, 설정 config/bench.yaml). 같은 정상 구간으로 학습하고
+--kind gbr|iforest|ae|lstm: 7단계 비교 모델 (bench.anomaly, bench.deep, 설정 config/bench.yaml). 같은 정상 구간으로 학습하고
 data/models/<이름>.pkl로 저장한다. 예: uv run python -m scoring.train_anomaly --batch v1 --kind gbr --name gbr_v1
 """
 
@@ -77,7 +77,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="이상탐지 모델(정상 거동 모델) 학습")
     parser.add_argument("--batch", required=True, help="데이터셋 이름 (data/batches/<이름>)")
     parser.add_argument("--name", required=True, help="모델 이름 → data/models/<이름>.json (비교 모델은 .pkl)")
-    parser.add_argument("--kind", default="nbm", help="nbm(자체 모델, 기본) 또는 비교 모델 gbr, iforest")
+    parser.add_argument("--kind", default="nbm", help="nbm(자체 모델, 기본) 또는 비교 모델 gbr, iforest, ae, lstm")
     parser.add_argument("--config", default="anomaly.yaml", help="config/ 안의 설정 파일 (자체 모델)")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args()

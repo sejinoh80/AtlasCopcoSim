@@ -82,3 +82,77 @@ def test_needs_two_units():
         model.fit(win)
     with pytest.raises(ValueError, match="입력 신호"):
         IForestModel(cfg(), IFOREST | {"features": ["fad", "oil_temp"]}).fit(training_windows(model))
+
+
+# --- 딥러닝 (bench.deep) --------------------------------------------------------------------------
+
+AE = {"features": ["motor_speed", "discharge_pressure", "fad", "vibration"], "hidden": [16], "latent": 2,
+      "epochs": 60, "batch_size": 128, "learning_rate": 0.003, "weight_decay": 0.0, "seed": 0, "device": "cpu"}
+LSTM = {"inputs": ["motor_speed", "discharge_pressure"], "history_h": 2, "hidden": 16, "epochs": 60,
+        "batch_size": 128, "learning_rate": 0.003, "weight_decay": 0.0, "seed": 0, "device": "cpu"}
+
+
+@pytest.fixture(scope="module")
+def ae():
+    from bench.deep import AeModel
+
+    model = AeModel(cfg(), AE)
+    model.fit(training_windows(model))
+    return model
+
+
+@pytest.fixture(scope="module")
+def lstm():
+    from bench.deep import LstmModel
+
+    model = LstmModel(cfg(), LSTM)
+    model.fit(training_windows(model))
+    return model
+
+
+def test_deep_yaml_matches_models():
+    c = load_yaml("bench.yaml")
+    assert set(c["ae"]) == set(AE) and set(c["lstm"]) == set(LSTM)
+
+
+def test_lstm_detects_fault_direction_only(lstm):
+    assert [ch.name for ch in lstm.channels] == ["fad", "vibration"]
+    assert lstm.detect(frame(24, seed=10)) == []
+    alarms = lstm.detect(frame(24, seed=11, step_at_h=6, step={"fad": -0.5}))
+    assert alarms and alarms[0].fault == "air_filter" and 6 * 3600 < alarms[0].start <= 10 * 3600
+    assert lstm.detect(frame(24, seed=12, step_at_h=6, step={"fad": +0.5})) == []
+
+
+def test_lstm_context_columns(lstm):
+    df = frame(3, seed=0)
+    df.loc[(df.ts >= 3600) & (df.ts < 5400), ["state", "motor_speed"]] = [4, 0.0]  # 30분 슬립
+    win = lstm.windows(df)
+    n = lstm.steps()
+    assert n == 12 and f"ctx_loaded_{n - 1}" in win
+    last = win.iloc[-1]
+    assert win.index[-1] == 10800 and last[f"ctx_loaded_{n - 1}"] == 1.0  # 지금 구간은 부하
+    assert win.iloc[0]["ctx_speed_0"] == 0.0  # 기록 전은 정지로 본다
+    # 마지막 구간의 운전 흐름은 4200~10800에 끝나는 12칸이고, 처음 세 칸(4200, 4800, 5400)이 슬립이다
+    loaded = [last[f"ctx_loaded_{k}"] for k in range(n)]
+    speed = [last[f"ctx_speed_{k}"] for k in range(n)]
+    assert loaded[:3] == [0.0, 0.0, 0.0] and min(loaded[3:]) == 1.0 and speed[:3] == [0.0, 0.0, 0.0]
+
+
+def test_ae_reconstruction_spreads_error(ae):
+    """오토인코더는 잔차가 재구성 전체로 퍼져, 한 신호의 작은 변화에는 둔하다. 큰 변화는 고장 종류와 함께 잡는다."""
+    assert ae.detect(frame(24, seed=10)) == []
+    alarms = ae.detect(frame(24, seed=11, step_at_h=6, step={"vibration": 0.5}))
+    assert alarms and alarms[0].fault == "bearing"
+
+
+@pytest.mark.parametrize("name", ["ae", "lstm"])
+def test_deep_detection_is_causal_and_saves(name, request, tmp_path, monkeypatch):
+    model = request.getfixturevalue(name)
+    df = frame(24, seed=11, step_at_h=6, step={"fad": -0.5, "vibration": 0.5})
+    full = model.score_windows(model.windows(df))
+    part = model.score_windows(model.windows(df[df.ts < 10 * 3600]))
+    pd.testing.assert_frame_equal(part, full.loc[part.index], atol=1e-9)
+    monkeypatch.setattr(detect, "MODEL_DIR", tmp_path)
+    model.save(tmp_path / f"{name}.pkl")
+    again = detect.load_model(detect.model_path(name))
+    assert again.detect(df) == model.detect(df)

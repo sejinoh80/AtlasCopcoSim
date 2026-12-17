@@ -71,13 +71,13 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 탐지기·대시보드 연결 (탐지기가 같은 구간 평균으로 계산해 `rul_*` 표에 쓴다. 진단·홈·정비·고장 시험 화면. 기본 모델 `models/rul_v2.json`, RUL 모델 속 이상탐지 모델이 `anomaly_model`과 같아야 켜진다)
 - [ ] 7단계: 모델 비교 (전통 머신러닝, 딥러닝). 5·6단계의 자체 모델과 같은 데이터셋(v1)·같은 채점 프로그램으로 비교해 실물에 쓸 모델을 정한다
   - 정식 데이터셋 v1(`docs/dataset.md`) 생성 뒤에 한다. 자체 모델(`nbm`, `rul`)도 v1 `train`으로 다시 학습해 비교한다. 비교 모델도 알람(`scoring/alarms.py`)·RUL 예측(`scoring/predictions.py`) 형식으로만 내고 정답을 읽지 않는다
-  - 새 의존성(scikit-learn, PyTorch 등)은 이 단계에서 `uv add`로 더한다
+  - 새 의존성(scikit-learn, PyTorch 등)은 이 단계에서 `uv add`로 더한다. PyTorch는 CUDA 빌드(`pyproject.toml`의 `pytorch-cu132` 저장소)
   - [x] 자체 모델 v1 재학습·채점 (`nbm_v3`, `rul_v3`, `data/scores/v1/`). 결과는 `docs/anomaly.md`·`docs/rul.md`의 "v1 재학습"
   - [x] 정상인 기계에 RUL이 켜지는 문제 수정: 켜는 점수도 0점 보정 (`config/rul.yaml`의 `activate_zero`, `rul_v4`). 정상 구간 추정 13.4% → 0% (`docs/rul.md`)
   - [x] 기본 모델을 `models/nbm_v3.json`·`models/rul_v4.json`으로 교체 (`config/pdm.yaml`. 7단계 비교 결과에 따라 다시 바꾼다)
-  - [ ] 이상탐지: 전통 머신러닝(예: Isolation Forest, 부스팅 회귀 정상 거동 모델)과 딥러닝(예: 오토인코더, LSTM)을 `nbm`과 비교. 결과는 `docs/compare.md`
+  - [x] 이상탐지: 전통 머신러닝(Isolation Forest, 부스팅 회귀 정상 거동 모델)과 딥러닝(오토인코더, LSTM)을 `nbm`과 비교. 결과는 `docs/compare.md`. 결론: 실물에는 `nbm`을 계속 쓴다 (`gbr`·`lstm`은 같은 수준, `iforest`·`ae`는 크게 뒤짐). 남은 오차는 개체 간 차이(개체 209, 307)와 공장 기온
     - [x] 비교 틀(`bench/anomaly.py`, `config/bench.yaml`, `train_anomaly.py --kind`)과 전통 머신러닝: `gbr_v1`은 `nbm_v3`와 사실상 같고, `iforest_v1`은 train에서도 0건 (정상 변동이 고장보다 큼)
-    - [ ] 딥러닝 (PyTorch): 오토인코더, LSTM 정상 거동 모델
+    - [x] 딥러닝 (PyTorch CUDA, `bench/deep.py`): `lstm_v1`은 `nbm_v3`와 거의 같고(`test_long` 개체 307 오탐 4건), `ae_v1`은 고장을 재구성으로 흡수해 `test` 45/72
   - [ ] RUL: 전통 머신러닝(부스팅, 랜덤포레스트)과 딥러닝(LSTM, 1D-CNN)을 자체 모델·`mean` 기준선과 비교
   - [ ] 평가 조건: 처음 보는 개체(`test`), 진행 곡선을 바꾼 데이터(`test_curves`), 열화 기간을 바꾼 데이터(`test_long`. 시뮬레이터의 열화 속도를 외우는지 확인. 실물은 몇 주~몇 달이다)
 - [ ] 8단계: 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험)
@@ -166,7 +166,7 @@ AtlasCopcoSim/
     anomaly/       # 이상탐지 모델 (features.py 구간 평균, model.py 정상 거동 모델)
     rul/           # RUL 모델 (model.py 건강 지표, 추세 맞춤, 외삽)
   datagen/         # 학습 데이터 일괄 생성 (generate.py, batch.py). Modbus 원칙의 예외
-  bench/           # 7단계 비교 모델 (anomaly.py: 비교 틀, 부스팅 회귀, Isolation Forest). 측정값만 읽고 알람 형식으로 낸다
+  bench/           # 7단계 비교 모델 (anomaly.py: 비교 틀, 부스팅 회귀, Isolation Forest / deep.py: 오토인코더, LSTM). 측정값만 읽고 알람 형식으로 낸다
   scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py), 이상탐지 학습·적용 (train_anomaly.py, detect.py),
                    # RUL 채점·학습·적용 (predictions.py, score_rul.py, baseline_rul.py, train_rul.py, predict_rul.py). 정답을 읽는 유일한 곳. 모델은 alarms.py·predictions.py만 쓴다
   models/          # 기본 이상탐지·RUL 모델 (nbm_v3.json, rul_v4.json. 이전 nbm_v2.json과 짝 rul_v1·rul_v2.json. git에 포함. config/pdm.yaml의 anomaly_model, rul_model)

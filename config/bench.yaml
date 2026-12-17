@@ -18,3 +18,30 @@ iforest:
   max_samples: 512
   tau_h: 6          # 점수 평활 시간 상수 [h]
   seed: 0
+
+# 오토인코더 (bench/deep.py): 신호 전체의 구간 평균을 좁은 잠재 공간을 거쳐 재구성한다.
+# 재구성 잔차를 자체 모델과 같은 판정 대상(anomaly.yaml의 targets)으로 나눠 본다.
+ae:
+  features: [motor_speed, discharge_pressure, fad, oil_pressure, vibration, element_outlet_temp, oil_temp,
+             motor_current, power]
+  hidden: [32, 16]
+  latent: 3            # 운전점(회전수, 압력)과 그 밖의 정상 변동 하나쯤
+  epochs: 40
+  batch_size: 512
+  learning_rate: 0.001
+  weight_decay: 0.0
+  seed: 0
+  device: auto         # auto: GPU가 있으면 GPU로 학습. 판정은 항상 CPU
+
+# LSTM 정상 거동 모델 (bench/deep.py): 지난 history_h 동안의 10분 칸(평균 회전수, 평균 압력, 부하 비율. 정지·무부하 포함)과
+# 지금 구간의 운전점으로 지금 구간의 신호를 예측한다. 판정 대상은 anomaly.yaml의 targets와 같다.
+lstm:
+  inputs: [motor_speed, discharge_pressure]   # 지금 구간의 운전점 (자체 모델과 같음)
+  history_h: 6
+  hidden: 32
+  epochs: 30
+  batch_size: 512
+  learning_rate: 0.002
+  weight_decay: 0.0
+  seed: 0
+  device: auto

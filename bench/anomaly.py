@@ -1,4 +1,4 @@
-"""이상탐지 비교 모델의 공통 틀과 전통 머신러닝 모델 (부스팅 회귀 정상 거동 모델, Isolation Forest).
+"""이상탐지 비교 모델의 공통 틀과 전통 머신러닝 모델 (부스팅 회귀 정상 거동 모델, Isolation Forest). 딥러닝은 bench.deep.
 
 모델마다 다른 것은 학습(_fit)과 구간별 원점수(_raw)뿐이다. 나머지는 자체 모델 nbm(pdm.anomaly.model)과 같다:
 - 입력: 정상 부하 운전 10분 구간 평균 (pdm.anomaly.features.windows, config/anomaly.yaml)
@@ -207,11 +207,21 @@ class IForestModel(BenchAnomalyModel):
         return pd.DataFrame({"iforest": -state["forest"].score_samples(X)}, index=win.index)
 
 
-KINDS = {m.kind: m for m in (GbrModel, IForestModel)}
+KINDS = ("gbr", "iforest", "ae", "lstm")  # ae, lstm은 bench.deep (PyTorch)
+
+
+def model_class(kind: str) -> type[BenchAnomalyModel]:
+    if kind == "gbr":
+        return GbrModel
+    if kind == "iforest":
+        return IForestModel
+    if kind in ("ae", "lstm"):
+        from bench.deep import AeModel, LstmModel  # torch는 필요할 때만 불러온다
+
+        return AeModel if kind == "ae" else LstmModel
+    raise ValueError(f"알 수 없는 비교 모델: {kind} ({', '.join(KINDS)})")
 
 
 def make(kind: str) -> BenchAnomalyModel:
     """설정(anomaly.yaml의 공통 설정 + bench.yaml의 모델 설정)으로 학습 전 모델을 만든다."""
-    if kind not in KINDS:
-        raise ValueError(f"알 수 없는 비교 모델: {kind} ({', '.join(KINDS)})")
-    return KINDS[kind](load_yaml("anomaly.yaml"), load_yaml("bench.yaml")[kind])
+    return model_class(kind)(load_yaml("anomaly.yaml"), load_yaml("bench.yaml")[kind])
