@@ -11,6 +11,10 @@ RUL 모델에서 학습하는 것은 대상별 고장 기준선뿐이다 (추세
 고장 시점의 값은 그때까지의 건강 지표에 추정과 같은 추세(pdm.rul.model.fit_trend)를 맞춰 읽는다
 (잡음을 줄이고, 구간 평균이 과거로 늦는 것을 피한다). 영향 크기는 정답(라벨 옆 JSON)에서 읽으므로 여기(scoring)에 둔다.
 결과: data/models/<이름>.json (이상탐지 모델을 함께 담는다)
+
+--kind rf|gbm|lstm|cnn: 7단계 비교 모델 (bench.rul, 설정 config/bench.yaml). 켜짐 조건·고장 종류·건강 지표는 --base의
+자체 RUL 모델과 같고, RUL 값을 학습용 개체의 정답 RUL(고장 시점까지의 달력 시간)로 지도 학습한다. data/models/<이름>.pkl
+예: uv run python -m scoring.train_rul --batch v1 --kind gbm --base models/rul_v4.json --name rul_gbm_v1
 """
 
 import argparse
@@ -23,6 +27,7 @@ from pathlib import Path
 from statistics import median
 
 import numpy as np
+import pandas as pd
 
 from common.config import ROOT, load_yaml
 from pdm.anomaly.model import NormalBehaviorModel
@@ -140,14 +145,62 @@ def train(batch_dir: Path, cfg: dict, anomaly: NormalBehaviorModel, workers: int
     return model
 
 
+def bench_rows(args: tuple):
+    """한 실행 → 비교 모델 학습 행 (켜진 구간 중 고장 시점 전), 시퀀스, 정답 RUL [h], 개체 번호."""
+    model, db, truth = args
+    rows, seq, _ = model.features(read_since(db, 0))
+    if rows.empty:
+        return rows, seq, np.zeros(0), np.zeros(0)
+    keep = (rows["ts"] < truth.t_fail).to_numpy()
+    rul = (truth.t_fail - rows["ts"].to_numpy()[keep]) / 3600
+    return rows[keep].reset_index(drop=True), seq[keep] if model.sequence else seq, rul, np.full(keep.sum(), truth.unit)
+
+
+def train_bench(batch_dir: Path, kind: str, base_path: Path, workers: int = 1):
+    """비교 모델 학습 (bench.rul). 학습용 개체 중 고장 시점이 있는 고장 실행만 쓴다."""
+    from bench.rul import make
+
+    model = make(kind, RulModel.load(base_path))
+    rule = batch_rule(batch_dir)
+    truths = [t for t in read_batch(batch_dir, "train", rule) if t.has_fault and t.t_fail is not None]
+    jobs = [(model, batch_dir / "runs" / f"{t.run_id}.sqlite", t) for t in truths]
+    if workers == 1:
+        parts = [bench_rows(j) for j in jobs]
+    else:
+        with multiprocessing.get_context("spawn").Pool(workers) as pool:
+            parts = pool.map(bench_rows, jobs)
+    parts = [p for p in parts if not p[0].empty]
+    rows = pd.concat([p[0] for p in parts], ignore_index=True)
+    seq = np.concatenate([p[1] for p in parts]) if model.sequence else parts[0][1]
+    rul = np.concatenate([p[2] for p in parts])
+    units = np.concatenate([p[3] for p in parts])
+    model.fit(rows, seq, rul, units)
+    model.info |= {"batch": batch_dir.name, "failure": rule, "base": base_path.name, "runs": len(parts),
+                   "trained_at": datetime.now().isoformat(timespec="seconds")}
+    return model
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="RUL 모델 학습 (고장 기준선)")
     parser.add_argument("--batch", required=True, help="데이터셋 이름 (data/batches/<이름>)")
-    parser.add_argument("--anomaly", required=True, help="이상탐지 모델 이름 (data/models/ 또는 models/의 <이름>.json)")
+    parser.add_argument("--anomaly", help="이상탐지 모델 이름 (data/models/ 또는 models/의 <이름>.json). 자체 모델에 필요")
+    parser.add_argument("--kind", default="rul", help="rul(자체 모델, 기본) 또는 비교 모델 rf, gbm, lstm, cnn")
+    parser.add_argument("--base", default="models/rul_v4.json", help="비교 모델의 켜짐 조건을 가져올 자체 RUL 모델 (저장소 기준 경로)")
     parser.add_argument("--name", required=True, help="모델 이름 → data/models/<이름>.json")
     parser.add_argument("--config", default="rul.yaml", help="config/ 안의 설정 파일")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args()
+    if args.kind != "rul":
+        bench = train_bench(BATCH_DIR / args.batch, args.kind, ROOT / args.base, args.workers)
+        path = MODEL_DIR / f"{args.name}.pkl"
+        bench.save(path)
+        i = bench.info
+        print(f"학습 ({args.kind}, 켜짐 조건 {i['base']}): 실행 {i['runs']}회, {i['rows']}행")
+        print(f"교차 검증(개체 {bench.params['cv_folds']}묶음) log 오차: 평균 절대 {i['cv_mae_log']}, 10~90% {i['cv_q10_q90']}")
+        print(f"저장: {path}")
+        return
+    if not args.anomaly:
+        parser.error("자체 모델(--kind rul)은 --anomaly가 필요합니다")
     anomaly = NormalBehaviorModel.load(anomaly_path(args.anomaly))
     anomaly.info["name"] = Path(args.anomaly).stem
     model = train(BATCH_DIR / args.batch, load_yaml(args.config), anomaly, args.workers)

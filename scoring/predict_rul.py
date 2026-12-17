@@ -5,6 +5,7 @@
 
 --threshold-scale: 기준선 민감도 시험. 모든 대상의 고장 기준선에 이 배율을 곱해 적용한다. 실물에서 제조사 한계를
 건강 지표 단위로 옮겨 적을 때의 오차를 흉내 낸다. 결과는 <모델>_t<배율> (예: rul_v2_t0.9)
+모델 파일이 <이름>.json이면 자체 모델, <이름>.pkl이면 7단계 비교 모델(bench.rul. 기준선 배율은 쓰지 않는다).
 """
 
 import argparse
@@ -22,6 +23,12 @@ from scoring.train_anomaly import MODEL_DIR
 
 def predict_run(args: tuple) -> int:
     model_path, db, out, threshold_scale = args
+    if model_path.suffix == ".pkl":
+        from bench.rul import load
+
+        preds = load(model_path).estimate(read_since(db, 0))
+        write_predictions(out, preds)
+        return sum(p.rul_h is not None for p in preds)
     model = RulModel.load(model_path)
     for t in model.targets:
         if t.threshold is not None:
@@ -55,7 +62,12 @@ def main() -> None:
         parser.error("--threshold-scale은 0보다 커야 합니다")
     name = args.model if args.threshold_scale == 1 else f"{args.model}_t{args.threshold_scale:g}"
     out_dir = PREDICTION_DIR / args.batch / name
-    total = run(BATCH_DIR / args.batch, MODEL_DIR / f"{args.model}.json", out_dir, args.workers, args.threshold_scale)
+    path = next((MODEL_DIR / f"{args.model}{s}" for s in (".json", ".pkl") if (MODEL_DIR / f"{args.model}{s}").exists()), None)
+    if path is None:
+        raise SystemExit(f"모델 {args.model}.json 또는 .pkl이 {MODEL_DIR}에 없습니다")
+    if path.suffix == ".pkl" and args.threshold_scale != 1:
+        parser.error("--threshold-scale은 자체 모델에만 쓴다")
+    total = run(BATCH_DIR / args.batch, path, out_dir, args.workers, args.threshold_scale)
     print(f"추정 {total}건 → {out_dir}")
 
 

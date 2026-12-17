@@ -213,6 +213,35 @@ class RulModel:
             return None
         return hi[names] - base[names]
 
+    def on_states(self, win: pd.DataFrame, start_ts: float) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+        """구간마다 대상별 (추정 점수, 추정이 켜져 있는지). 기준선이 있는 대상만.
+
+        점수가 activate 이상이면 켜고 activate × release 아래로 내려오면 끈다. activate_zero면 점수를 0점 보정하고,
+        0점을 정하기 전(기록 처음 baseline_h)에는 켜지 않는다. 0점을 아직 못 정했으면 None.
+        시각 t의 상태에는 t까지의 구간만 쓴다. 7단계 비교 모델(bench.rul)도 같은 켜짐 조건을 쓴다.
+        """
+        names = [t.name for t in self.usable() if t.threshold is not None]
+        if self.cfg.get("activate_zero", False):  # 이 항목이 없는 이전 모델은 보정 전 점수로 켠다
+            scores = self.zeroed_scores(win, start_ts)
+            if scores is None:
+                return None
+            ready = win.index.to_numpy(dtype=float) >= start_ts + self.cfg["baseline_h"] * 3600
+        else:
+            scores = self.anomaly.score_windows(win)
+            ready = np.ones(len(win), dtype=bool)
+        act = self.activation(scores)[names]
+        level, release = self.cfg["activate"], self.cfg["activate"] * self.cfg["release"]
+        on = pd.DataFrame(False, index=win.index, columns=names)
+        for name in names:
+            state, col = False, act[name].to_numpy()
+            flags = np.zeros(len(col), dtype=bool)
+            for i, v in enumerate(col):
+                if ready[i]:
+                    state = v >= level if not state else v >= release
+                flags[i] = state
+            on[name] = flags
+        return act, on
+
     # ---- 추정 ----
     def estimate(self, df: pd.DataFrame) -> list[Estimate]:
         """측정값(한 대의 시계열) → 추정 목록. 추정이 바뀔 때마다(10분 구간마다) 한 줄."""
@@ -235,25 +264,16 @@ class RulModel:
             return []
         hi = self.health(win)
         base_end = start_ts + self.cfg["baseline_h"] * 3600
-        zero = self.cfg.get("activate_zero", False)  # 이 항목이 없는 이전 모델은 보정 전 점수로 켠다
-        if zero:
-            scores = self.zeroed_scores(win, start_ts)
-            if scores is None:  # 0점을 아직 못 정했다 (그 전에는 어차피 추정을 내지 않는다)
-                return []
-        else:
-            scores = self.anomaly.score_windows(win)
-        act = self.activation(scores)
+        states = self.on_states(win, start_ts)
+        if states is None:  # 0점을 아직 못 정했다 (그 전에는 어차피 추정을 내지 않는다)
+            return []
+        flags = states[1]
         ts = win.index.to_numpy(dtype=float)
         run_h = np.asarray(run_h_at(ts), dtype=float)
         base = None
-        on = {t.name: False for t in targets}
-        level, release = self.cfg["activate"], self.cfg["activate"] * self.cfg["release"]
         out: list[Estimate] = []
         for i, now_ts in enumerate(ts):
-            if not (zero and now_ts < base_end):  # 0점 보정 점수는 0점을 정한 뒤부터 본다
-                for t in targets:
-                    s = act[t.name].iat[i]
-                    on[t.name] = s >= level if not on[t.name] else s >= release
+            on = {t.name: bool(flags[t.name].iat[i]) for t in targets}
             if now_ts <= since:
                 continue
             if base is None:

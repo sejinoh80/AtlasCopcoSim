@@ -71,7 +71,8 @@ GA 75 VSD+ (Elektronikon) ──> SMART2NET+ ──이더넷, Modbus TCP──> 
   데이터셋 적용(`detect.py`)도 여기 있다. RUL은 예측 형식(`predictions.py`), 채점(`score_rul.py`), 기준선(`baseline_rul.py`), 학습(`train_rul.py`, 정답으로 고장 기준선을 정함), 적용(`predict_rul.py`).
 - `datagen/`: 학습 데이터 일괄 생성(`batch.py`)과 실행 한 번의 생성기(`generate.py`). Modbus 원칙의 유일한 예외로,
   시뮬레이터와 `pdm`의 변환·저장 코드를 함께 쓴다. `simulator/`와 `pdm/`은 서로 import하지 않는다.
-- `bench/`: 7단계 비교 모델(`anomaly.py`: 비교 틀, 부스팅 회귀, Isolation Forest / `deep.py`: 오토인코더, LSTM. PyTorch). 측정값만 읽고 알람 형식으로 낸다. 학습·적용은 `scoring/`의
+- `bench/`: 7단계 비교 모델. 이상탐지(`anomaly.py`: 비교 틀, 부스팅 회귀, Isolation Forest / `deep.py`: 오토인코더, LSTM. PyTorch)와
+  RUL(`rul.py`: 랜덤포레스트, 부스팅, LSTM, 1D-CNN / `nets.py`). RUL 비교 모델의 학습·적용은 `scoring/`의 `train_rul.py --kind`, `predict_rul.py`(모델 파일이 `.pkl`이면 비교 모델). 측정값만 읽고 알람 형식으로 낸다. 학습·적용은 `scoring/`의
   `train_anomaly.py --kind`, `detect.py`(모델 파일이 `.pkl`이면 비교 모델). 실물에 쓰기로 정한 모델만 `pdm/`으로 옮긴다.
 - `common/`: 설정 로딩과 레지스터 변환. 양쪽이 같은 맵 파일을 해석하기 위한 코드이며, 실행 중 데이터는 Modbus TCP로만 오간다.
 

@@ -45,3 +45,50 @@ lstm:
   weight_decay: 0.0
   seed: 0
   device: auto
+
+# ---- RUL 비교 모델 (bench/rul.py) ----
+# 켜짐 조건·고장 종류·건강 지표는 자체 모델(scoring.train_rul --base, 기본 models/rul_v4.json)과 같고 RUL 값만 지도 학습한다.
+# 공통: smooth_h 건강 지표 평활 [h], seq_len 시퀀스 길이 [구간], cv_folds 예측 구간을 정할 개체 묶음 수
+rul_rf:
+  n_estimators: 300
+  min_samples_leaf: 5
+  max_features: 0.5
+  smooth_h: 6
+  seq_len: 72
+  cv_folds: 5
+  seed: 0
+
+rul_gbm:
+  max_iter: 300
+  learning_rate: 0.05
+  max_leaf_nodes: 31
+  min_samples_leaf: 20
+  smooth_h: 6
+  seq_len: 72
+  cv_folds: 5
+  seed: 0
+
+rul_lstm:            # 지난 72구간(부하 운전 10분 구간, 약 12시간 이상)의 지표 흐름 + 정적 특징
+  hidden: 32
+  epochs: 40
+  batch_size: 256
+  learning_rate: 0.002
+  weight_decay: 0.0
+  smooth_h: 6
+  seq_len: 72
+  cv_folds: 5
+  seed: 0
+  device: auto
+
+rul_cnn:
+  channels: 32
+  kernel: 5
+  epochs: 40
+  batch_size: 256
+  learning_rate: 0.002
+  weight_decay: 0.0
+  smooth_h: 6
+  seq_len: 72
+  cv_folds: 5
+  seed: 0
+  device: auto
