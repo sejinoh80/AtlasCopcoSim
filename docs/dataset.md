@@ -71,7 +71,7 @@ v1부터 시뮬레이터의 운전 환경이 날마다, 공장마다 다르다 (
   RUL 예측(`scoring/predictions.py`) 형식으로만 낸다.
 - 자체 모델(`nbm`, `rul`)도 v1 `train`으로 다시 학습해 같은 조건에서 비교한다. v1로 학습한 자체 모델은 `nbm_v3`, `rul_v3`이고,
   결과는 [이상탐지 v1 재학습](anomaly.md#v1-재학습-nbm_v3)과 [RUL v1 재학습](rul.md#v1-재학습-rul_v3)에 있다.
-  기본 모델 `nbm_v2`, `rul_v2`는 환경이 일정한 v0로 학습했다.
+  기본 모델은 `nbm_v3`와 `rul_v4`(정상 기계에 RUL이 켜지는 문제를 고친 것)다. 이전 기본값 `nbm_v2`, `rul_v2`는 환경이 일정한 v0로 학습했다.
 
 ```bash
 uv run python -m scoring.score --batch v1 --detections <알람> --split test          # test_curves, test_long도 같은 방법

@@ -407,12 +407,12 @@ s_curve 30회 중 15회는 끝까지 한계에 닿지 않았다(영향 크기 < 
 ## 탐지기·대시보드 연결 (6-4)
 
 탐지기(`pdm/detector.py`)가 이상탐지와 같은 10분 구간 평균으로 RUL을 계산해 같은 DB에 쓰고, 대시보드는 읽기만 한다.
-모델은 `config/pdm.yaml`의 `rul_model`(기본 `models/rul_v2.json`, 저장소에 포함. 이전 기본값 `models/rul_v1.json`도 남겨 둔다)이다.
+모델은 `config/pdm.yaml`의 `rul_model`(기본 `models/rul_v4.json`, 저장소에 포함. 이전 기본값 `models/rul_v2.json`·`rul_v1.json`도 남겨 둔다. 둘은 `nbm_v2`와 짝)이다.
 
 ```bash
 uv run python -m pdm.detector --database <DB> --once                     # 지난 DB도 RUL까지 판정
 uv run python -m pdm.detector --rul-model none                           # RUL 없이 이상탐지만
-uv run python -m scoring.train_rul --batch v0_limit --anomaly models/nbm_v2.json --name rul_v2   # 기본 모델 다시 만들기 → models/로 복사
+uv run python -m scoring.train_rul --batch v1 --anomaly models/nbm_v3.json --name rul_v4   # 기본 모델 다시 만들기 → models/로 복사
 ```
 
 - **같은 결과:** 구간마다 이어서 계산한 RUL이 처음부터 한 번에 계산한 것(`scoring.predict_rul`)과 같다
@@ -529,6 +529,8 @@ uv run python -m scoring.score_rul --batch v1 --predictions rul_v3 --split test 
   보정 전에는 거의 모든 대상이 관찰 기준 0.7 근처까지 갔다. 처음 보는 기계에서 넘는 것이 당연했다.
 - 설정 `activate_zero: true` (`config/rul.yaml`). 이 항목이 없는 이전 모델 파일(`rul_v2`, `rul_v3`)은 보정 전 점수로 켠다.
   고장 기준선은 켜는 조건과 무관하게 학습하므로 `rul_v3`와 같다.
+- 기본 모델(`config/pdm.yaml`의 `rul_model`)로 정했다: `models/rul_v4.json`. 저장소의 `models/nbm_v3.json`으로 다시 학습해 넣었다
+  (위 `data/models/nbm_v3.json`과 학습 기록만 다르고 같은 모델이다).
 
 ```bash
 uv run python -m scoring.train_rul --batch v1 --anomaly nbm_v3 --name rul_v4

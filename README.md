@@ -68,7 +68,7 @@ Linux, WSL(Windows), macOS에서 쓴다. Windows에서는 WSL의 Ubuntu 터미�
    uv run pytest
    ```
 
-- 이상탐지·RUL 모델(`models/nbm_v2.json`, `models/rul_v2.json`)은 저장소에 들어 있어 바로 쓸 수 있다. 학습 데이터(`data/`)는 저장소에 없으며,
+- 이상탐지·RUL 모델(`models/nbm_v3.json`, `models/rul_v4.json`)은 저장소에 들어 있어 바로 쓸 수 있다. 학습 데이터(`data/`)는 저장소에 없으며,
   모델을 다시 학습하거나 채점할 때만 만든다 ([학습 데이터, 채점, 이상탐지](docs/anomaly.md) 참고).
 - 나중에 코드를 새로 받으면(`git pull`) `uv sync`를 한 번 더 실행해 패키지를 맞춘다.
 
@@ -80,7 +80,7 @@ uv run python -m launcher --speed 60     # 시뮬레이터 + 수집기 + 탐지�
 
 대시보드는 http://localhost:8501 에서 연다. Ctrl+C 한 번으로 모두 끝나며, 하나가 멈추면 나머지도 함께 종료된다.
 로그는 `[시뮬레이터]`, `[수집기]`, `[탐지기]`, `[대시보드]`로 구분된다.
-탐지기는 `config/pdm.yaml`의 `anomaly_model` 파일(기본 `models/nbm_v2.json`)이 있을 때만 뜬다.
+탐지기는 `config/pdm.yaml`의 `anomaly_model` 파일(기본 `models/nbm_v3.json`)이 있을 때만 뜬다.
 
 | 옵션 | 내용 |
 |---|---|

@@ -9,14 +9,16 @@ poll_interval_s: 1.0
 # 실물 GA나 수집기를 따로 실행할 때의 DB. launcher로 시뮬레이터를 띄우면 실행마다 data/runs/에 새로 만든다.
 database: data/ga.sqlite
 
-# 이상탐지 모델 (탐지기 pdm.detector가 쓴다). 기본값은 학습 데이터 v0으로 만든 nbm_v2이며,
+# 이상탐지 모델 (탐지기 pdm.detector가 쓴다). 기본값은 정식 데이터셋 v1의 train으로 만든 nbm_v3이며,
 # 새로 학습한 모델(data/models/)을 쓰려면 이 경로를 바꾼다. 파일이 없으면 launcher는 탐지기를 띄우지 않는다.
-anomaly_model: models/nbm_v2.json
+# 이전 기본값 nbm_v2(v0)도 models/에 남겨 둔다 (rul_v1·rul_v2와 짝).
+anomaly_model: models/nbm_v3.json
 
 # RUL 모델 (탐지기가 같은 구간 평균으로 계산한다). 학습할 때 쓴 이상탐지 모델이 위 anomaly_model과 같아야 하며,
-# 다르거나 파일이 없으면 RUL 없이 탐지만 한다. 기본값은 v0_limit으로 만든 rul_v2 (models/nbm_v2.json으로 학습.
-# 기준선은 config/rul.yaml의 설정값이고 쿨러만 온도 경고 때의 값을 학습). 이전 기본값 rul_v1(v0, 진행률 100% 기준)도 남겨 둔다.
-rul_model: models/rul_v2.json
+# 다르거나 파일이 없으면 RUL 없이 탐지만 한다. 기본값은 v1 train으로 만든 rul_v4 (models/nbm_v3.json으로 학습.
+# 기준선은 config/rul.yaml의 설정값이고 쿨러만 온도 경고 때의 값을 학습. 켜는 점수도 기계별 0점 보정, activate_zero).
+# 이전 기본값 rul_v2(v0_limit)와 rul_v1(v0, 진행률 100% 기준)도 남겨 둔다. 둘 다 nbm_v2와 짝이다.
+rul_model: models/rul_v4.json
 
 # 대시보드 집계(시간·전력량)에 곱하는 시간 배속의 초기값. 화면에서 바꿀 수 있다.
 # 시뮬레이터의 --speed와 같은 값이어야 한다. 실물 GA는 1.
