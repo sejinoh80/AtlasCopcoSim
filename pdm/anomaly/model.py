@@ -17,6 +17,40 @@ from pdm.anomaly.features import evaluate, signal_columns, windows
 MODEL_VERSION = 2
 
 
+def smooth(z: np.ndarray, ts: np.ndarray, tau_h: float, window_s: float) -> np.ndarray:
+    """구간 점수의 지수 이동 평균. 구간 사이 시간 간격을 반영하고, 처음에는 0(정상)에서 시작한다."""
+    if len(z) == 0:
+        return np.zeros(0)
+    dt = np.diff(ts, prepend=ts[0] - window_s)
+    alpha = 1 - np.exp(-dt / (tau_h * 3600))
+    out = np.empty(len(z))
+    level = 0.0
+    for i, (a, v) in enumerate(zip(alpha, z)):
+        level += a * (v - level)
+        out[i] = level
+    return out
+
+
+def hysteresis(ts: np.ndarray, score: np.ndarray, persist: int, release: float) -> list[tuple[float, float]]:
+    """점수(기준값 대비) → 알람 구간 (시작, 끝). 1 이상이 persist구간 이어지면 켜고, release 아래로 내려오면 끈다.
+
+    끝이 inf면 끝까지 켜져 있다.
+    """
+    out: list[tuple[float, float]] = []
+    above, start = 0, None
+    for t_end, v in zip(ts, score):
+        if start is None:
+            above = above + 1 if v >= 1.0 else 0
+            if above >= persist:
+                start = t_end
+        elif v < release:
+            out.append((float(start), float(t_end)))
+            start, above = None, 0
+    if start is not None:
+        out.append((float(start), math.inf))
+    return out
+
+
 def design(win: pd.DataFrame) -> np.ndarray:
     """운전점 → 예측식의 입력. 회전수(천 rpm)의 3차식과 설정 압력에서 벗어난 정도."""
     s = win["motor_speed"].to_numpy() / 1000
@@ -110,15 +144,7 @@ class NormalBehaviorModel:
         if win.empty:
             return np.zeros(0)
         z = t.direction * self._residual(win, t, coef) / t.sigma
-        ts = win.index.to_numpy(dtype=float)
-        dt = np.diff(ts, prepend=ts[0] - self.cfg["window_s"])
-        alpha = 1 - np.exp(-dt / (t.tau_h * 3600))
-        out = np.empty_like(z)
-        level = 0.0  # 처음에는 정상으로 본다
-        for i, (a, v) in enumerate(zip(alpha, z)):
-            level += a * (v - level)
-            out[i] = level
-        return out
+        return smooth(z, win.index.to_numpy(dtype=float), t.tau_h, self.cfg["window_s"])
 
     # ---- 판정 ----
     def scores(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -155,18 +181,8 @@ class NormalBehaviorModel:
         fault = {t.name: t.fault for t in self.targets}
         ts = scores.index.to_numpy(dtype=float)
         for name in scores.columns:
-            above = 0
-            start = None
-            for t_end, v in zip(ts, scores[name].to_numpy()):
-                if start is None:
-                    above = above + 1 if v >= 1.0 else 0
-                    if above >= persist:
-                        start = t_end
-                elif v < release:
-                    alarms.append(Alarm(start, t_end, fault[name], name))
-                    start, above = None, 0
-            if start is not None:
-                alarms.append(Alarm(start, math.inf, fault[name], name))
+            for start, end in hysteresis(ts, scores[name].to_numpy(), persist, release):
+                alarms.append(Alarm(start, end, fault[name], name))
         return sorted(alarms, key=lambda a: a.start)
 
     # ---- 저장 ----

@@ -5,6 +5,9 @@
 - 정상 잔차 크기(σ)와 기준값은 개체를 하나씩 빼고 학습해 빠진 개체에 적용한 결과로 정한다
   (처음 보는 기계 역할, pdm.anomaly.model.NormalBehaviorModel.fit).
 결과: data/models/<이름>.json (config/anomaly.yaml의 설정과 학습한 계수·기준값)
+
+--kind gbr|iforest: 7단계 비교 모델 (bench.anomaly, 설정 config/bench.yaml). 같은 정상 구간으로 학습하고
+data/models/<이름>.pkl로 저장한다. 예: uv run python -m scoring.train_anomaly --batch v1 --kind gbr --name gbr_v1
 """
 
 import argparse
@@ -56,13 +59,39 @@ def train(batch_dir: Path, cfg: dict, workers: int = 1) -> NormalBehaviorModel:
     return model
 
 
+def train_bench(batch_dir: Path, kind: str, workers: int = 1):
+    """비교 모델 학습 (bench.anomaly). 정상 구간 고르기는 자체 모델과 같다."""
+    from bench.anomaly import make
+
+    model = make(kind)
+    win = collect(model, batch_dir, read_batch(batch_dir, "train"), workers)
+    model.fit(win)
+    model.info |= {
+        "batch": batch_dir.name, "units": sorted(int(u) for u in win["unit"].unique()), "windows": len(win),
+        "trained_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    return model
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="이상탐지 모델(정상 거동 모델) 학습")
     parser.add_argument("--batch", required=True, help="데이터셋 이름 (data/batches/<이름>)")
-    parser.add_argument("--name", required=True, help="모델 이름 → data/models/<이름>.json")
-    parser.add_argument("--config", default="anomaly.yaml", help="config/ 안의 설정 파일")
+    parser.add_argument("--name", required=True, help="모델 이름 → data/models/<이름>.json (비교 모델은 .pkl)")
+    parser.add_argument("--kind", default="nbm", help="nbm(자체 모델, 기본) 또는 비교 모델 gbr, iforest")
+    parser.add_argument("--config", default="anomaly.yaml", help="config/ 안의 설정 파일 (자체 모델)")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args()
+    if args.kind != "nbm":
+        bench = train_bench(BATCH_DIR / args.batch, args.kind, args.workers)
+        path = MODEL_DIR / f"{args.name}.pkl"
+        bench.save(path)
+        i = bench.info
+        print(f"학습 ({args.kind}): 개체 {i['units']} ({i['windows']}구간, 기준값은 개체 하나씩 빼고 교차 검증)")
+        print(f"{'채널':<14}{'고장':<12}{'크기':>10}{'정상 최대':>12}{'기준값':>10}")
+        for ch in bench.channels:
+            print(f"{ch.name:<14}{ch.fault or '-':<12}{ch.scale:>10.4g}{i['cv_peak'][ch.name]:>12.2f}{ch.threshold:>10.2f}")
+        print(f"저장: {path}")
+        return
     model = train(BATCH_DIR / args.batch, load_yaml(args.config), args.workers)
     path = MODEL_DIR / f"{args.name}.json"
     model.save(path)
