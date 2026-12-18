@@ -93,17 +93,18 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 고속 자동 수집 (`datagen/`, `config/batch.yaml`, `data/batches/`). Modbus 원칙의 예외, 위 "결정된 사항" 참고
   - [x] 정식 데이터셋 v1 정의 (`docs/dataset.md`, `config/batch.yaml`). 3단계 남은 보정은 기다리지 않는다(바뀌면 v2). 구분 넷 `train`·`test`·`test_curves`·`test_long`(구분마다 처음 보는 개체, `batch.yaml`의 `splits`), 공장 환경 변동(`variation.yaml`의 `site`: 평균 기온·수요 수준·주말 가동, `scenario.yaml`: 날씨·생산량 변동·주말), 열화 기간을 늘린 `*_long` 시나리오, RUL 채점의 "고장 시점 없이 끝난 고장 실행" 틀린 추정 비율
   - [x] v1 생성 (`uv run python -m datagen.batch` → `data/batches/v1/`. 404회, 91,045 h, 32 GB, 8코어 75분)
-- [ ] 5단계: 이상탐지
+- [x] 5단계: 이상탐지 (7단계 비교 결과 자체 모델 `nbm`을 계속 쓴다)
   - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
   - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (개체별 시운전 정상 데이터는 쓰지 않음)
   - [x] 대시보드에 탐지 결과·알람 표시 (탐지기 `pdm/detector.py`가 같은 DB의 `anomaly_*` 표에 쓰고 대시보드는 읽기만 한다. 진단 화면, 홈 알림, 고장 시험 화면)
-- [ ] 6단계: RUL 모델과 평가. 자체 모델(이상탐지 잔차의 추세를 고장 기준선까지 외삽)로 한다. 이유와 계획은 `docs/rul.md`
+- [ ] 6단계: RUL 모델과 평가. 자체 모델(이상탐지 잔차의 추세를 고장 기준선까지 외삽)로 한다. 이유와 계획은 `docs/rul.md`. 아래 항목은 모두 했고, 2차 개선 여부만 남았다
   - [x] 채점 프로그램 (시점별 오차, 늦은 예측, 예측 지평, 정상 구간 추정). `scoring/score_rul.py`, 예측 형식 `scoring/predictions.py`, 기준선 `mean`·`none`
   - [x] 자체 모델 1차 (`pdm/rul/`, `config/rul.yaml`, `data/models/rul_v1.json`). 건강 지표는 기계별 0점 보정(기록 처음 12시간)을 한다. 기준선은 설정값이 없으면 학습용 개체에서 정한다(시뮬레이터 임시값)
   - [x] 고장 시점 정의 검토: "신호가 한계에 닿은 때"는 실물에 더 가깝다. 단, 정답은 참값으로 정하고 쿨러는 출구 온도 경고로 정의한다. 기존 데이터로는 필터 고장만 크게 좋아지고 S자 곡선은 그대로다 (`docs/rul.md` 6-5)
   - [x] 고장 시점 정의 적용: `faults.yaml`의 `after_full: continue`(100% 뒤에도 열화 진행), 라벨의 `limit`·`warning` 이벤트, 정답 `limit` 정의(이전은 `severity`, 채점의 `--failure`), 기준선 설정값(쿨러만 경고 때 값 학습), 민감도 시험(`--threshold-scale`). 데이터 `v0_limit`·`v0_curves_limit`, 기본 모델 `models/rul_v2.json`. 같은 데이터에서 λ 0.7~0.9가 12~22%p 오르지만 기준선을 10% 틀리면 이득이 대부분 사라진다. 쿨러·곡선 모양 문제는 그대로 (`docs/rul.md` 6-5)
   - [x] 진행 곡선을 바꾼 데이터로 강건성 시험 (`faults.yaml`의 `curve`: S자·두 속도, `config/batch_curves.yaml` → `v0_curves`). S자는 모두 일찍, 꺾이기 전 두 속도는 크게 늦게 예측한다. 결과와 2차 모델 후보는 `docs/rul.md`
-  - [x] 탐지기·대시보드 연결 (탐지기가 같은 구간 평균으로 계산해 `rul_*` 표에 쓴다. 진단·홈·정비·고장 시험 화면. 기본 모델 `models/rul_v2.json`, RUL 모델 속 이상탐지 모델이 `anomaly_model`과 같아야 켜진다)
+  - [x] 탐지기·대시보드 연결 (탐지기가 같은 구간 평균으로 계산해 `rul_*` 표에 쓴다. 진단·홈·정비·고장 시험 화면. 기본 모델 `models/rul_v2.json`(지금은 `rul_v4`, 7단계), RUL 모델 속 이상탐지 모델이 `anomaly_model`과 같아야 켜진다)
+  - [ ] 2차 개선 여부를 7단계 RUL 비교 결과로 정한다. 후보는 `mean`을 사전 정보로 섞기, 최근 구간 가중 (`docs/rul.md` 6-3). 고칠 문제는 곡선 모양(`test_curves` 2~13%), 쿨러(0~22%), 늦은 예측(절반 안팎). 비교 모델이 풀면 하지 않고, 아무것도 못 풀면 "한계"로 남긴다. 어느 쪽이든 결론을 적고 이 단계를 닫는다
 - [ ] 7단계: 모델 비교 (전통 머신러닝, 딥러닝). 5·6단계의 자체 모델과 같은 데이터셋(v1)·같은 채점 프로그램으로 비교해 실물에 쓸 모델을 정한다
   - 정식 데이터셋 v1(`docs/dataset.md`) 생성 뒤에 한다. 자체 모델(`nbm`, `rul`)도 v1 `train`으로 다시 학습해 비교한다. 비교 모델도 알람(`scoring/alarms.py`)·RUL 예측(`scoring/predictions.py`) 형식으로만 내고 정답을 읽지 않는다
   - 새 의존성(scikit-learn, PyTorch 등)은 이 단계에서 `uv add`로 더한다. PyTorch는 CUDA 빌드(`pyproject.toml`의 `pytorch-cu132` 저장소)
@@ -113,8 +114,14 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 이상탐지: 전통 머신러닝(Isolation Forest, 부스팅 회귀 정상 거동 모델)과 딥러닝(오토인코더, LSTM)을 `nbm`과 비교. 결과는 `docs/compare.md`. 결론: 실물에는 `nbm`을 계속 쓴다 (`gbr`·`lstm`은 같은 수준, `iforest`·`ae`는 크게 뒤짐). 남은 오차는 개체 간 차이(개체 209, 307)와 공장 기온
     - [x] 비교 틀(`bench/anomaly.py`, `config/bench.yaml`, `train_anomaly.py --kind`)과 전통 머신러닝: `gbr_v1`은 `nbm_v3`와 사실상 같고, `iforest_v1`은 train에서도 0건 (정상 변동이 고장보다 큼)
     - [x] 딥러닝 (PyTorch CUDA, `bench/deep.py`): `lstm_v1`은 `nbm_v3`와 거의 같고(`test_long` 개체 307 오탐 4건), `ae_v1`은 고장을 재구성으로 흡수해 `test` 45/72
-  - [ ] RUL: 전통 머신러닝(부스팅, 랜덤포레스트)과 딥러닝(LSTM, 1D-CNN)을 자체 모델·`mean` 기준선과 비교
-  - [ ] 평가 조건: 처음 보는 개체(`test`), 진행 곡선을 바꾼 데이터(`test_curves`), 열화 기간을 바꾼 데이터(`test_long`. 시뮬레이터의 열화 속도를 외우는지 확인. 실물은 몇 주~몇 달이다)
+  - [ ] RUL: 전통 머신러닝(부스팅, 랜덤포레스트)과 딥러닝(LSTM, 1D-CNN)을 자체 모델·`mean` 기준선과 비교 (v1 PC에서 진행 중, 2026-12-18)
+  - [ ] 평가 조건: 처음 보는 개체(`test`), 진행 곡선을 바꾼 데이터(`test_curves`), 열화 기간을 바꾼 데이터(`test_long`. 시뮬레이터의 열화 속도를 외우는지 확인. 실물은 몇 주~몇 달이다). 이상탐지는 세 조건으로 평가를 마쳤고(`docs/compare.md`), RUL 비교가 끝나면 닫는다
+  - [ ] 7단계 마무리 (이 프로젝트의 마지막 단계, 위 "현실적인 범위")
+    - [ ] 기본 모델 확정: `config/pdm.yaml`의 `anomaly_model`·`rul_model`과 그 주석("7단계 비교 결과에 따라 다시 바꾼다")을 확정 문구로 바꾼다
+    - [ ] 이상탐지에도 기계별 0점 보정을 쓸지 정한다 (`docs/compare.md` 결론의 "검토"). 3단계 가상 실물 재보정 시험의 v1 대조 결과로 정한다
+    - [ ] `docs/compare.md`에 RUL 절과 전체 결론을 넣는다
+    - [ ] 대시보드 스크린샷(`docs/screenshots/`)을 최종 모델로 다시 찍는다. 지금 것은 RUL을 대시보드에 넣기 전에 찍어 RUL 표시가 없다
+    - [ ] 프로젝트 마무리 정리: 최종 성능 요약, 한계, 나중에 8단계를 다시 시작할 때의 순서 (CLAUDE.md 또는 README)
 - [ ] 8단계 (미래 작업): 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험)
   - 현실상 지금은 진행하기 어렵다 (2026-12-18). 아트라스콥코 협조(SMART2SCADA 설치와 매핑 문서, 보유 Elektronikon 지원 여부 확인)나 실물 접근이 생기면 시작한다
   - 그전까지는 이 단계에 대비한 일만 한다: 3단계 "가상 실물 재보정 시험"(실물 재보정 절차의 사전 검증)과 7단계의 평가 조건

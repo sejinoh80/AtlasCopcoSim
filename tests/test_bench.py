@@ -94,6 +94,7 @@ LSTM = {"inputs": ["motor_speed", "discharge_pressure"], "history_h": 2, "hidden
 
 @pytest.fixture(scope="module")
 def ae():
+    pytest.importorskip("torch")  # PyTorch가 없는 PC에서는 딥러닝 시험만 건너뛴다
     from bench.deep import AeModel
 
     model = AeModel(cfg(), AE)
@@ -103,6 +104,7 @@ def ae():
 
 @pytest.fixture(scope="module")
 def lstm():
+    pytest.importorskip("torch")  # PyTorch가 없는 PC에서는 딥러닝 시험만 건너뛴다
     from bench.deep import LstmModel
 
     model = LstmModel(cfg(), LSTM)
