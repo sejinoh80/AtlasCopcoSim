@@ -8,7 +8,7 @@ import pytest
 
 from common.config import ROOT, load_yaml
 from datagen.batch import load_sources, run_batch
-from pdm.anomaly.model import NormalBehaviorModel, Target, design
+from pdm.anomaly.model import NormalBehaviorModel, Target
 from pdm.rul.model import RulModel, RulTarget, Trend, fit_trend, run_clock
 from scoring import predict_rul
 from scoring.score_rul import Rules, score_batch, summarize

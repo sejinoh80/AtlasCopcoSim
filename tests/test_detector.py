@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from pdm.anomaly.model import NormalBehaviorModel
-from pdm.detector import Detector, read_results
+from pdm.detector import Detector, read_results, run
 from pdm.storage import Storage
 from tests.test_anomaly import cfg, frame, training_windows
 
@@ -258,3 +258,15 @@ def test_rul_works_with_recalibrated_model(tmp_path, model_file):
     other = NormalBehaviorModel.load(model_file)
     other = other.recalibrate(other.windows(frame(24, seed=3)), "offset")
     assert load_rul(rul_file, other) is None
+
+
+@pytest.mark.parametrize("scale, warned", [(60, False), (600, False), (900, True)])
+def test_warns_when_speed_leaves_windows_empty(tmp_path, model_file, caplog, scale, warned):
+    """1초 폴링으로 10분 구간마다 측정이 하나도 없을 수 있는 배속이면 알린다."""
+    db = tmp_path / "m.sqlite"
+    storage = write(db, scale)
+    feed(storage, measurements(scale))
+    with caplog.at_level("INFO", logger="detector"):
+        run(db, model_file, scale, once=True)
+    storage.close()
+    assert any("너무 빨라" in r.getMessage() for r in caplog.records) == warned

@@ -6,7 +6,7 @@ import math
 import pytest
 
 from datagen.batch import load_sources, run_batch
-from scoring import baseline, baseline_rul
+from scoring import baseline, baseline_rul, score_rul
 from scoring.alarms import Alarm
 from scoring.predictions import Prediction, Timeline, read_predictions, write_predictions
 from scoring.score_rul import Rules, report, score_batch, score_run, summarize
@@ -218,3 +218,23 @@ def test_end_to_end_with_baselines(tmp_path):
     (tmp_path / "none" / f"{truths[0].run_id}.csv").unlink()
     with pytest.raises(SystemExit):
         score_batch(truths, tmp_path / "none", RULES)
+
+
+def test_skip_normal_scores_predictions_without_normal_runs(tmp_path, monkeypatch):
+    """재보정 시험의 예측처럼 정상 실행이 없으면 기본은 멈추고, --skip-normal이면 고장 실행만 채점한다."""
+    normal = truth(run_id="run0002", scenario="normal", t_start=None, t_fail=None, fail_reason="", faults=set(), severity_log={})
+    (tmp_path / "b").mkdir()
+    monkeypatch.setattr(score_rul, "read_batch", lambda *_: [truth(), normal])
+    monkeypatch.setattr(score_rul, "batch_rule", lambda _: "limit")
+    monkeypatch.setattr("scoring.score.batch_rule", lambda _: "limit")
+    for name, folder in (("BATCH_DIR", ""), ("PREDICTION_DIR", "pred"), ("SCORE_DIR", "scores")):
+        monkeypatch.setattr(score_rul, name, tmp_path / folder)
+    write_predictions(tmp_path / "pred" / "b" / "m" / "run0001.csv", [Prediction(20 * H, 60.0)])
+    argv = ["score_rul", "--batch", "b", "--predictions", "m"]
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit, match="run0002"):
+        score_rul.main()
+    monkeypatch.setattr("sys.argv", [*argv, "--skip-normal"])
+    score_rul.main()
+    text = (tmp_path / "scores" / "b" / "rul_m_test_faults" / "report.md").read_text(encoding="utf-8")
+    assert "고장 없는 실행 제외" in text and "실행 1회" in text

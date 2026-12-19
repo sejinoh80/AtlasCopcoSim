@@ -2,3 +2,6 @@
 __pycache__/
 .pytest_cache/
 data/
+# Streamlit이 .venv 안의 스킬로 만든 링크
+.agents/
+.claude/skills/developing-with-streamlit

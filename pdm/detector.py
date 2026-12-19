@@ -376,6 +376,11 @@ def read_results(path: str | Path, since_ts: float = 0.0) -> Results | None:
 # --- 실행 -----------------------------------------------------------------------
 
 
+def max_time_scale(window_s: float, poll_s: float) -> float:
+    """판정할 수 있는 가장 큰 배속. 넘으면 폴링 간격이 컴프레서 시간으로 구간보다 길어 측정이 없는 구간이 생긴다."""
+    return window_s / poll_s
+
+
 def wait_for_measurements(path: Path) -> None:
     """수집기가 DB와 측정값 표를 만들 때까지 기다린다."""
     while True:
@@ -394,6 +399,12 @@ def run(path: Path, model_path: Path, time_scale: float, once: bool, rul_path: P
     interval = min(max(window_s / time_scale / 4, 1.0), 30.0)  # 구간 하나 동안 몇 번 확인
     rul = f", RUL {rul_path.name}" if detector.rul else ""
     log.info("탐지 시작: 모델 %s%s, 배속 ×%g, %s", model_path.name, rul, time_scale, path)
+    limit = max_time_scale(window_s, load_yaml("pdm.yaml")["poll_interval_s"])
+    if time_scale > limit:
+        log.warning(
+            "경고: 배속 ×%g은 너무 빨라 측정이 없는 판정 구간이 생깁니다. 이상탐지와 잔여 수명이 늦거나 나오지 않으니 "
+            "×%g 이하로 실행하세요.", time_scale, limit,
+        )
     try:
         while True:
             added = detector.step()

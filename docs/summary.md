@@ -41,6 +41,7 @@
 | `pseudo_real` | 재지 않음 | 41 / 83 / 83 / 60% |
 
 - 재보정 성적은 `rul_v4`의 예측에서 쿨러 실행을 빼고 잰 것이다. `rul_v5`는 쿨러 대상만 없는 같은 모델이다.
+  `test`는 정상 실행의 예측이 없어 `--skip-normal`로 채점한다: `uv run python -m scoring.score_rul --batch v1 --predictions rul_v4_linear_7d --split test --skip-normal`
 - 예측이 있을 때 절반 안팎은 실제보다 늦게 예측한다. 정비 날짜는 예측값이 아니라 **예측 구간의 이른 쪽**으로 잡는 것이 안전하다.
 
 자세한 내용: [이상탐지](anomaly.md), [RUL](rul.md), [모델 비교](compare.md), [데이터셋 v1](dataset.md)

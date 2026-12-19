@@ -89,7 +89,7 @@ uv run python -m launcher --speed 60     # 시뮬레이터 + 수집기 + 탐지�
 
 | 옵션 | 내용 |
 |---|---|
-| `--speed 60` | 시간 배속. 대시보드의 "시간 배속" 초깃값에도 적용된다. 생략하면 `config/simulator.yaml`의 값 |
+| `--speed 60` | 시간 배속. 대시보드의 "시간 배속" 초깃값에도 적용된다. 생략하면 `config/simulator.yaml`의 값. 이상탐지와 잔여 수명을 보려면 600 이하로 쓴다 (넘으면 1초 폴링으로 10분 판정 구간을 채우지 못하며, 탐지기가 경고한다) |
 | `--faults cooler` | 고장 시나리오 ([고장 주입](docs/faults.md) 참고) |
 | `--seed 1` | 난수 시드. 수요 변동, 센서 잡음, 고장 진행이 달라진다. 생략하면 `config/simulator.yaml`의 값 |
 | `--unit 3` | 개체 번호. 번호마다 조금씩 다른 기계가 된다 ([여러 대의 가짜 GA](docs/faults.md#여러-대의-가짜-ga---unit) 참고). 생략하면 기준 기계 |

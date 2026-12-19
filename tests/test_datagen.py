@@ -76,7 +76,7 @@ def test_reproducible_and_on_simulation_clock(tmp_path):
     src = sources_with(quick=[{"fault": "air_filter", "start_h": 0.1, "duration_h": 0.3}])
     end = EndRule(after_faults_h=0.1, after_trip_h=1, normal_h=1, max_h=5)
     a = generate(spec("quick"), end, tmp_path / "a", START, 1, src)
-    b = generate(spec("quick"), end, tmp_path / "b", START, 1, src)
+    generate(spec("quick"), end, tmp_path / "b", START, 1, src)
     assert a.end_reason == "faults_done"
     rows = measurements(paths(tmp_path / "a", "run0001")[0])
     assert rows == measurements(paths(tmp_path / "b", "run0001")[0])

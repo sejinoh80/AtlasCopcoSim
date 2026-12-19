@@ -21,7 +21,6 @@ RUL 모델의 예측(data/predictions/<데이터셋>/<모델>/)을 정답(manife
 
 import argparse
 import csv
-import math
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from statistics import median
@@ -348,18 +347,24 @@ def main() -> None:
     parser.add_argument("--alpha", type=float, default=ALPHA, help="허용 범위: 정답 RUL 대비 비율")
     parser.add_argument("--floor-h", type=float, default=FLOOR_H, help="허용 범위의 하한 [h]")
     parser.add_argument("--failure", choices=RULES, help="고장 시점 정의 (scoring.truth). 생략하면 데이터셋의 기본")
+    parser.add_argument("--skip-normal", action="store_true",
+                        help="고장 없는 실행을 빼고 채점 (재보정 시험의 예측처럼 정상 실행이 없을 때). 결과 폴더에 _faults를 붙인다")
     args = parser.parse_args()
     if args.alpha <= 0 or args.floor_h < 0:
         parser.error("--alpha는 0보다 크고 --floor-h는 0 이상이어야 합니다")
     batch_dir = BATCH_DIR / args.batch
     failure = args.failure or batch_rule(batch_dir)
     truths = read_batch(batch_dir, None if args.split == "all" else args.split, failure)
+    if args.skip_normal:
+        truths = [t for t in truths if t.has_fault]
     if not truths:
         raise SystemExit(f"{args.batch}에 구분이 {args.split}인 끝난 실행이 없습니다")
     rules = Rules(args.alpha, args.floor_h, no_estimate=frozenset(load_yaml("rul.yaml").get("no_estimate", [])))
     runs, points = score_batch(truths, PREDICTION_DIR / args.batch / args.predictions, rules)
-    out_dir = SCORE_DIR / args.batch / out_name(f"rul_{args.predictions}_{args.split}", failure, batch_dir)
-    info = {"model": args.predictions, "batch": args.batch, "split": args.split, "failure": failure}
+    name = f"rul_{args.predictions}_{args.split}" + ("_faults" if args.skip_normal else "")
+    out_dir = SCORE_DIR / args.batch / out_name(name, failure, batch_dir)
+    split = args.split + (" (고장 없는 실행 제외)" if args.skip_normal else "")
+    info = {"model": args.predictions, "batch": args.batch, "split": split, "failure": failure}
     print(write_results(out_dir, runs, points, rules, info))
     print(f"결과: {out_dir}")
 
