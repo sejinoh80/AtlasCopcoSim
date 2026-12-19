@@ -1,0 +1,50 @@
+# 가상 실물 (uv run python -m datagen.batch --config batch_pseudo_real.yaml). 결과: data/batches/pseudo_real/
+# 시뮬레이터의 추정값(정상 온도, 오일 압력, 진동)이 실물과 다를 때 "정상 데이터 며칠로 재보정하면 탐지가 된다"를 확인하는 시험용이다
+# (scoring.recalib_test, docs/anomaly.md). 학습에는 쓰지 않는다.
+#
+# 구분마다 기준 기계(config/ga_vsd.yaml)의 값을 학습 범위(variation.yaml) 밖으로 옮긴다.
+#   shift: {항목 경로: {scale: 배율} 또는 {add: 더할 값}}. 개체 간 차이보다 먼저 적용한다 (simulator.variation.apply_shift)
+name: pseudo_real
+seed: 3100
+start_date: "2026-01-05"
+sample_s: 1
+workers: null
+
+splits:
+  pr_same:                  # 대조군: 가정이 맞을 때 재보정이 해가 되지 않는지
+    units: [900, 902]
+    scenarios: &base [normal, air_filter, oil_filter, cooler, bearing, oil, mixed]
+  pr_hot:                   # 정상 운전 온도: 오일 온도 조절 밸브가 20 °C 높은 곳에서 열린다 (엘리먼트 출구 약 79 °C)
+    units: [903, 905]
+    scenarios: *base
+    shift: &hot
+      thermal.valve_open_start_c: {add: 20}
+      thermal.valve_open_full_c: {add: 20}
+  pr_gap:                   # 오일 유량: 엘리먼트 출구와 오일의 온도 차가 약 1.4배
+    units: [906, 908]
+    scenarios: *base
+    shift: &gap
+      thermal.oil_flow_capacity_kw_k: {scale: 0.7}
+  pr_oil:                   # 오일 압력: 최대 유량에서 약 0.6 bar 낮다
+    units: [909, 911]
+    scenarios: *base
+    shift: &oil
+      pneumatic.oil_circuit_dp_bar: {scale: 2}
+  pr_vib:                   # 진동: 최대 2.3 → 5.75 mm/s. 오일 주입식 스크류의 측정 예가 5.4 mm/s(7.2 bar 부하)이고,
+    units: [912, 914]       # VDI 3836의 3그룹 구역 I/II 경계(10~1000 Hz, 단단한 설치) 8 mm/s보다 낮다
+    scenarios: *base        # 출처: Geyer, VDI-Berichte 1932 (2006), 표 1과 그림 1
+    shift: &vib
+      vibration.base_mm_s: {scale: 2.5}
+      vibration.speed_gain_mm_s: {scale: 2.5}
+      vibration.load_gain_mm_s: {scale: 2.5}
+  pr_all:                   # 위 넷을 모두
+    units: [915, 917]
+    scenarios: *base
+    shift: {<<: [*hot, *gap, *oil, *vib]}
+repeats: 1
+
+end:                        # normal_h를 빼고 v1과 같다
+  after_faults_h: 24
+  after_trip_h: 1
+  normal_h: 672             # 4주. 앞 2주는 재보정에, 뒤 2주는 오탐을 세는 데 쓴다
+  max_h: 1000

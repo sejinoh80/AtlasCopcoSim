@@ -8,6 +8,7 @@
 - 시각은 컴프레서 기준으로 바꿔 모델에 넣는다 (ts × 시간 배속). 표에는 DB와 같은 실제 시각으로 쓴다.
 - RUL 모델(config/pdm.yaml의 rul_model)은 같은 구간 평균으로 계산한다. 결과는 처음부터 한 번에 계산한 것
   (scoring.predict_rul)과 같다. RUL 모델에 든 이상탐지 모델이 탐지기의 모델과 다르면 RUL은 끈다.
+  단, 그 모델을 이 기계에 재보정한 것(pdm.recalibrate)이면 바꿔 끼워 계산한다.
 - 모델 파일이나 시간 배속이 바뀌면 처음부터 다시 계산한다.
 - --once: 지금까지의 측정값만 판정하고 끝낸다 (지난 실행 DB나 학습 데이터 DB를 대시보드로 다시 볼 때).
 
@@ -49,22 +50,22 @@ def model_hash(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
 
 
-def same_anomaly_model(a: NormalBehaviorModel, b: NormalBehaviorModel) -> bool:
-    """학습 기록(info)을 빼고 같은 모델인가."""
-    def strip(m: NormalBehaviorModel) -> dict:
-        return {k: v for k, v in m.to_dict().items() if k != "info"}
-    return strip(a) == strip(b)
-
-
 def load_rul(path: Path | None, anomaly: NormalBehaviorModel) -> RulModel | None:
-    """RUL 모델. 파일이 없거나 이상탐지 모델이 다르면 None (RUL 없이 탐지만 한다)."""
+    """RUL 모델. 파일이 없거나 이상탐지 모델이 다르면 None (RUL 없이 탐지만 한다).
+
+    탐지기의 모델이 RUL 모델 속 이상탐지 모델을 재보정한 것이면 바꿔 끼운다. 재보정은 예측식만 고치고 σ·기준값을
+    유지하므로, 건강 지표 단위인 RUL 기준선을 그대로 쓸 수 있다.
+    """
     if path is None:
         return None
     if not Path(path).exists():
         log.warning("RUL 모델 파일이 없어 RUL을 계산하지 않습니다: %s", path)
         return None
     rul = RulModel.load(Path(path))
-    if not same_anomaly_model(rul.anomaly, anomaly):
+    learned = rul.anomaly.fingerprint()
+    if anomaly.info.get("recalibration", {}).get("base_fingerprint") == learned:
+        rul.anomaly = anomaly
+    elif anomaly.fingerprint() != learned:
         log.warning("RUL 모델 %s은(는) 다른 이상탐지 모델로 학습되어 RUL을 계산하지 않습니다", Path(path).name)
         return None
     return rul

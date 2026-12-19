@@ -2,8 +2,13 @@
 
 학습(fit)은 정상 데이터만 받는다. 어떤 데이터가 정상인지 고르는 일은 이 모듈 밖에서 한다
 (scoring.train_anomaly). 판정(detect)은 측정값만 쓰며, 시각 t의 판정에는 t까지의 데이터만 쓴다.
+
+재보정(recalibrate): 공통 모델을 기계 한 대의 정상 데이터 며칠로 그 기계에 맞춘다. 예측식만 고치고 σ와 기준값은
+공통 모델 것을 그대로 쓴다. 실물 연결 절차는 pdm.recalibrate, 시험은 scoring.recalib_test.
 """
 
+import copy
+import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass, field
@@ -15,6 +20,12 @@ import pandas as pd
 from pdm.anomaly.features import evaluate, signal_columns, windows
 
 MODEL_VERSION = 2
+# 재보정 방법. 실물에는 linear를 권한다 (docs/anomaly.md "가상 실물 재보정")
+#   offset  잔차 평균을 상수항에 더한다
+#   linear  잔차를 [1, 회전수]로 맞춰 상수항과 1차항만 고친다
+#   refit   계수를 모두 그 기계 데이터로 다시 맞춘다 (주말 하루처럼 회전수 범위가 좁으면 다른 운전점에서 크게 어긋난다)
+RECALIBRATIONS = ("offset", "linear", "refit")
+MIN_RECALIB_WINDOWS = 36  # 재보정에 필요한 최소 구간 수 (부하 운전 6시간)
 
 
 def smooth(z: np.ndarray, ts: np.ndarray, tau_h: float, window_s: float) -> np.ndarray:
@@ -135,6 +146,45 @@ class NormalBehaviorModel:
             t.coef = np.linalg.lstsq(X, y, rcond=None)[0].tolist()
         self.info |= {"skipped_targets": skipped, "cv_peak": peaks}
 
+    def recalibrate(self, win: pd.DataFrame, method: str) -> "NormalBehaviorModel":
+        """기계 한 대의 정상 구간 평균(win)으로 예측식을 그 기계에 맞춘 새 모델. 이 모델은 바꾸지 않는다.
+
+        σ와 기준값(σ 단위)은 공통 모델 것이므로 건강 지표와 알람 기준의 뜻이 그대로다. win에 없는 신호의 대상은 고치지 않는다.
+        info["recalibration"]에 기준 모델의 지문, 방법, 기간, 대상별 재보정 전후 잔차 크기(σ 대비)를 남긴다.
+        """
+        if method not in RECALIBRATIONS:
+            raise ValueError(f"재보정 방법은 {', '.join(RECALIBRATIONS)} 중 하나: {method!r}")
+        if len(win) < MIN_RECALIB_WINDOWS:
+            raise ValueError(f"정상 부하 운전 구간이 {len(win)}개뿐입니다 (최소 {MIN_RECALIB_WINDOWS}개). 기간을 늘리세요")
+        new = NormalBehaviorModel(copy.deepcopy(self.cfg), copy.deepcopy(self.targets), copy.deepcopy(self.info))
+        X = design(win)
+        done = {}
+        for t in new.usable(win.columns):
+            before = self._residual(win, t)
+            coef = np.asarray(t.coef, dtype=float)
+            if method == "refit":
+                coef = np.linalg.lstsq(X, evaluate(win, t.signal).to_numpy(), rcond=None)[0]
+            else:
+                k = 1 if method == "offset" else 2  # design의 앞쪽 열이 [1, 회전수]다
+                coef[:k] += np.linalg.lstsq(X[:, :k], before, rcond=None)[0]
+            t.coef = coef.tolist()
+            after = self._residual(win, t)
+            done[t.name] = {
+                "bias": round(float(before.mean()) / t.sigma, 3),
+                "rms_before": round(float(np.sqrt(np.mean(before**2))) / t.sigma, 3),
+                "rms_after": round(float(np.sqrt(np.mean(after**2))) / t.sigma, 3),
+            }
+        previous = self.info.get("recalibration")
+        new.info["recalibration"] = {
+            # 재보정한 모델을 다시 재보정해도 처음의 공통 모델을 가리킨다
+            "base_fingerprint": previous["base_fingerprint"] if previous else self.fingerprint(),
+            "method": method, "start_ts": float(win.index[0]) - self.cfg["window_s"], "end_ts": float(win.index[-1]),
+            "windows": len(win),
+            "speed_rpm": [round(float(win["motor_speed"].min())), round(float(win["motor_speed"].max()))],
+            "targets": done,
+        }
+        return new
+
     def _residual(self, win: pd.DataFrame, t: Target, coef=None) -> np.ndarray:
         coef = t.coef if coef is None else coef
         return evaluate(win, t.signal).to_numpy() - design(win) @ np.asarray(coef)
@@ -189,6 +239,11 @@ class NormalBehaviorModel:
     def to_dict(self) -> dict:
         return {"version": MODEL_VERSION, "cfg": self.cfg, "info": self.info,
                 "targets": [asdict(t) for t in self.targets]}
+
+    def fingerprint(self) -> str:
+        """학습 기록(info)을 뺀 내용의 해시. 같은 모델인지 확인하는 데 쓴다."""
+        data = {k: v for k, v in self.to_dict().items() if k != "info"}
+        return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
 
     @classmethod
     def from_dict(cls, data: dict, source: str = "모델") -> "NormalBehaviorModel":

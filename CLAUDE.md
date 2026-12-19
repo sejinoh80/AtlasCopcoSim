@@ -60,33 +60,14 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
     - Elektronikon 화면: 측정값 메뉴(엘리먼트 출구 온도 등 현재값), 설정 메뉴(경고·정지 기준값과 지연, 정비 계획 타이머·주기). 화면 사진으로 정상 온도·경고 목록·정비 주기를 한 번에 확인할 수 있을 가능성이 크다
     - 현장 정비 기록(정비 업체 보고서, 교체 이력): 실제 정비 주기와 고장 이력
     - 며칠간 하루 몇 번 화면 값을 손으로 적어도 정상 온도 범위를 확인할 수 있다. 확인한 값은 `config/ga_vsd.yaml`에 [현장] 출처로 적는다
-  - [ ] (미래 작업) 공개 자료·표준으로 범위 잡기: 진동은 ISO 20816-3(구 10816-3) 구역 경계, 정상 온도는 응축 방지를 위한 토출 온도 범위, 정비 주기는 브로슈어·오일 데이터시트. 값 하나가 아니라 범위로 두고 `variation.yaml`에서 랜덤화한다(v2). 원문을 확인한 뒤 `[자료]`로 적는다
+  - [ ] (미래 작업) 공개 자료·표준으로 범위 잡기: 진동은 VDI 3836 구역 경계(오일 주입식 스크류는 3그룹. ISO 10816-3은 스크류 압축기를 적용 대상에서 뺀다), 정상 온도는 응축 방지를 위한 토출 온도 범위, 정비 주기는 브로슈어·오일 데이터시트. 값 하나가 아니라 범위로 두고 `variation.yaml`에서 랜덤화한다(v2). 원문을 확인한 뒤 `[자료]`로 적는다
   - [ ] (미래 작업) 보호 항목을 설정 표로 일반화 (`config/protection.yaml` 같은 형식: 신호, 경고/정지, 기준값, 지연, 코드, 출처). 지금 `simulator/controller.py`에 박힌 엘리먼트 온도 경고·정지(101, 201)를 표로 옮기고, 정비 타이머·진동(ISO)·오일 압력 저하를 "임시·출처"를 붙여 넣는다. `controller` 기준선과 `warning`·`limit` 이벤트가 바뀌므로 v2 데이터 때 함께 한다
-  - [ ] 가상 실물 재보정 시험. **v1 데이터가 있는 PC에서 한다** (이 클라우드 환경에는 `data/`가 없다. 핵심 시험은 저장소의 `models/nbm_v3.json`만 있어도 되지만, 생성 데이터가 약 10 GB이고 v1 `test` 대조 시험에는 v1이 필요하다)
-    - 목적: 시뮬레이터의 추정값(정상 온도, 오일 압력, 진동)이 실물과 달라도 "실물 정상 데이터 N일로 다시 맞추면 탐지가 된다"를 숫자로 보이고, 필요한 N일을 정한다. 8단계 "실물 정상 데이터로 다시 맞춤" 절차의 사전 검증이다
-    - 참고 측정: 지금 시뮬레이터 정상 운전은 엘리먼트 출구 약 59 °C, 오일 약 50 °C다 (개체 5, 48시간. 밸브 열림 50~62 °C 때문). 실물은 이보다 높을 가능성이 커서 "뜨거운 기계"를 시험 종류에 넣는다
-    - 가상 실물 종류: 학습 범위 밖으로 기준값 자체를 옮긴 기계. 종류마다 처음 보는 개체 3대 (개체 900~917)
-      | 구분 | 옮기는 값 (`ga_vsd.yaml` 기준) | 흉내 내는 불확실성 |
-      |---|---|---|
-      | `pr_same` | 없음 (대조군) | 가정이 맞을 때 재보정이 해가 되지 않는지 |
-      | `pr_hot` | `thermal.valve_open_start_c`·`valve_open_full_c` +20 (출구 약 79 °C) | 정상 운전 온도 |
-      | `pr_gap` | `thermal.oil_flow_capacity_kw_k` ×0.7 (출구-오일 온도 차 약 1.4배) | 오일 유량·온도 차 |
-      | `pr_oil` | `pneumatic.oil_circuit_dp_bar` ×2 (오일 압력 약 0.6 bar 낮음) | 오일 압력 |
-      | `pr_vib` | `vibration.base_mm_s` ×2.5, `speed_gain_mm_s`·`load_gain_mm_s` ×1.5 | 진동 (설치 기초, 센서 위치) |
-      | `pr_all` | 위 넷을 모두 | 모든 값이 다른 실물 |
-    - 구현할 것
-      1. `simulator/variation.py`에 `apply_shift(ga_vsd, shift)`: `{경로: {scale: 배율} | {add: 값}}`. 개체 간 차이(`make_unit`)보다 먼저 적용해 rel 흔들림은 옮긴 값 기준이 되게 한다. 경로 찾기는 `_apply`와 같은 함수로 묶는다
-      2. `datagen/batch.py`: `splits`의 구분마다 선택 항목 `shift`. 구분별로 옮긴 `ga_vsd`를 `sources`에 넣어 `generate`에 넘기고, 실행 조건 JSON(`data/labels/*.json`)에 `shift`를 남긴다. `config/batch_pseudo_real.yaml`(이름 `pseudo_real`, 위 6구분, 시나리오는 v1 `test`와 같은 7개, `end.normal_h: 672`)
-      3. `pdm/anomaly/model.py`에 `NormalBehaviorModel.recalibrate(win, method)` → 새 모델. σ와 기준값(σ 단위)은 공통 모델 것을 유지한다. 방법 셋을 비교한다:
-         `offset`(대상마다 잔차 평균을 상수항에 더함), `linear`(잔차를 [1, 회전수]로 맞춰 상수항·1차항만 고침. 짧은 데이터에서도 안정), `refit`(계수 6개를 그 기계 데이터로 다시 맞춤. 회전수 범위가 좁으면 외삽 위험). 모델 `info`에 기준 모델, 방법, 사용 기간, 구간 수, 대상별 재보정 전후 잔차 크기(σ 대비)를 남긴다 (8단계의 "정상 잔차 크기 다시 확인")
-      4. `pdm/recalibrate.py` CLI (실물용): 측정 DB와 기간(`--start`/`--end` 또는 `--days`)을 받아 재보정 모델을 `data/models/`에 쓴다. 정상 기간은 정답이 아니라 운영자가 정한다(예: 정비 직후). 시간 배속 DB는 탐지기처럼 ts × 배속으로 바꾼다
-      5. 탐지기·RUL 호환: 지금 `pdm/detector.py`는 RUL 모델 속 이상탐지 모델과 다르면 RUL을 끈다. 재보정 모델의 `info`에 기준 모델 지문(학습 기록을 뺀 내용의 해시)을 남기고, 지문이 RUL 속 모델과 같으면 RUL의 이상탐지 모델을 재보정 모델로 바꿔 켠다. RUL 기준선은 건강 지표 단위이고 0점 보정을 하므로 그대로 쓸 수 있다
-      6. `scoring/recalib_test.py`: 개체마다 `normal` 실행의 처음 N일(1, 3, 7, 14)로 재보정 → 같은 개체의 고장 실행과 그 `normal` 실행에 적용해 알람 파일을 쓴다 (`data/detections/pseudo_real/nbm_v3_<방법>_<N>d/`). 오탐은 재보정에 쓴 기간을 빼고 센다: `normal` 실행은 14일 뒤(재보정에 쓸 수 있는 가장 긴 기간)부터만 정상 구간으로 친다. 채점은 `scoring/score.py`의 `score_run`을 그대로 쓴다
-    - 시험 행렬: 구분 6 × 방법 4(`none` = `nbm_v3` 그대로, `offset`, `linear`, `refit`) × N 4. 보는 값: 탐지율, 선행 시간, 오탐 /1000 h, 고장 종류 정확도, 재보정 전후 잔차 크기. RUL은 `rul_v4`를 재보정 모델로 바꿔 끼워 정상 구간 추정 비율과 허용 범위 안 비율을 함께 본다
-    - v1 대조: v1 `test` 개체(100~111)에도 같은 재보정(`normal` 실행의 처음 N일)을 해서, 가정이 맞는 기계에서 성능이 떨어지지 않는지와 개체 209·307 같은 개체 간 차이 오탐이 줄어드는지 본다. 줄면 "이상탐지에도 기계별 보정" 검토(7단계 결론)의 근거가 된다
-    - 실행 순서 (v1 PC): `uv run python -m datagen.batch --config batch_pseudo_real.yaml --dry-run` → 생성(4코어 기준 약 20~30분 예상, 약 10 GB) → `uv run python -m scoring.recalib_test --batch pseudo_real --model nbm_v3` → 같은 명령에 `--batch v1 --split test`
-    - 한계: 계절 변화(재보정 때와 감시 때의 기온 차이)는 이 시험에 없다. 실물에서는 계절이 바뀔 때 잔차 추세를 다시 확인한다
-    - 결과는 `docs/anomaly.md`에 "가상 실물 재보정" 절로 적고, 이 항목과 8단계의 재보정 항목에 필요한 N일과 방법을 적는다
+  - [x] 가상 실물 재보정 시험 (2026-12-18). 시뮬레이터의 추정값(정상 온도, 오일 압력, 진동)이 실물과 달라도 "실물 정상 데이터 N일로 다시 맞추면 탐지가 된다"를 확인했다. 결과는 `docs/anomaly.md`의 "가상 실물 재보정"
+    - **결론: `linear`(상수항과 회전수 1차항만 고침)로 주말을 낀 정상 데이터 7일.** 값을 옮긴 기계에서 공통 모델은 정상 구간의 약 90% 이상 알람이 켜져 있고, 재보정하면 오탐 0건에 고장 108회 중 104회를 잡는다
+    - `offset`은 잔차가 회전수에 따라 남아 오탐이 나고, `refit`은 주말 하루처럼 회전수 범위가 좁은 기록에서 무너진다
+    - 구현: 기준값 이동(`simulator/variation.py`의 `apply_shift`, `batch*.yaml`의 `shift`), `NormalBehaviorModel.recalibrate`, 실물용 명령 `pdm/recalibrate.py`, 시험 `scoring/recalib_test.py`. 탐지기는 RUL 속 모델을 재보정한 이상탐지 모델이면 바꿔 끼워 RUL을 켠다
+    - 데이터: `pseudo_real`(가상 실물 6종 × 3대), `v1_normal`(v1 시험 개체의 4주 정상 운전. v1의 `test_curves`·`test_long`에는 `normal` 실행이 없어 따로 만들었다)
+    - 한계: 계절 변화는 시험에 없다. 실물에서는 계절이 바뀔 때 잔차 추세를 다시 확인한다
 - [x] 4단계: 학습 데이터 준비
   - [x] 시드 옵션(`--seed`), 실행별 DB 분리(`data/runs/`)
   - [x] 개체 간 차이·고장 진행 속도 랜덤화 (여러 "가짜 GA"). `--unit`, `config/variation.yaml`, `faults.yaml`의 범위, 실행 조건 JSON(`data/labels/*.json`)
@@ -95,7 +76,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] v1 생성 (`uv run python -m datagen.batch` → `data/batches/v1/`. 404회, 91,045 h, 32 GB, 8코어 75분)
 - [x] 5단계: 이상탐지 (7단계 비교 결과 자체 모델 `nbm`을 계속 쓴다)
   - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
-  - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (개체별 시운전 정상 데이터는 쓰지 않음)
+  - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (학습과 모델 비교에는 개체별 시운전 정상 데이터를 쓰지 않음. 실물에서는 7일 뒤 기계별로 재보정한다, 7단계)
   - [x] 대시보드에 탐지 결과·알람 표시 (탐지기 `pdm/detector.py`가 같은 DB의 `anomaly_*` 표에 쓰고 대시보드는 읽기만 한다. 진단 화면, 홈 알림, 고장 시험 화면)
 - [ ] 6단계: RUL 모델과 평가. 자체 모델(이상탐지 잔차의 추세를 고장 기준선까지 외삽)로 한다. 이유와 계획은 `docs/rul.md`. 아래 항목은 모두 했고, 2차 개선 여부만 남았다
   - [x] 채점 프로그램 (시점별 오차, 늦은 예측, 예측 지평, 정상 구간 추정). `scoring/score_rul.py`, 예측 형식 `scoring/predictions.py`, 기준선 `mean`·`none`
@@ -118,7 +99,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 평가 조건: 처음 보는 개체(`test`), 진행 곡선을 바꾼 데이터(`test_curves`), 열화 기간을 바꾼 데이터(`test_long`. 시뮬레이터의 열화 속도를 외우는지 확인. 실물은 몇 주~몇 달이다). 모든 비교 모델을 네 구분에서 채점했다 (`docs/compare.md`)
   - [ ] 7단계 마무리 (이 프로젝트의 마지막 단계, 위 "현실적인 범위")
     - [ ] 기본 모델 확정: `config/pdm.yaml`의 `anomaly_model`·`rul_model`과 그 주석("7단계 비교 결과에 따라 다시 바꾼다")을 확정 문구로 바꾼다
-    - [ ] 이상탐지에도 기계별 0점 보정을 쓸지 정한다 (`docs/compare.md` 결론의 "검토"). 3단계 가상 실물 재보정 시험의 v1 대조 결과로 정한다
+    - [x] 이상탐지에도 기계별 보정을 쓴다 (2026-12-19 확정): 연결 직후에는 공통 모델(`nbm_v3`)로 시작하고, 정상 운전 7일(주말 포함)이 모이면 `linear`로 재보정한 모델로 바꾼다. 근거는 3단계 가상 실물 재보정 시험: 값이 다른 기계는 재보정 없이 쓸 수 없고, v1 대조에서는 개체 209의 오탐이 없어지고(10 → 0건) RUL도 좋아진다(`test` λ 0.7~0.9가 13~21%p). 대신 선행 시간 중앙값이 준다(`test` 39.6 → 35.8 h, `test_long` 213.6 → 173.7 h). 시뮬레이터의 기본 모델은 공통 모델 그대로다
     - [x] `docs/compare.md`에 RUL 절과 전체 결론을 넣는다
     - [ ] 대시보드 스크린샷(`docs/screenshots/`)을 최종 모델로 다시 찍는다. 지금 것은 RUL을 대시보드에 넣기 전에 찍어 RUL 표시가 없다
     - [ ] 프로젝트 마무리 정리: 최종 성능 요약, 한계, 나중에 8단계를 다시 시작할 때의 순서 (CLAUDE.md 또는 README)
@@ -128,7 +109,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [ ] 토출량(FAD)이 유량계 실측인지 회전수로 계산한 값인지 확인. 계산값이면 에어 필터 막힘을 정상 거동 모델로 잡을 수 없다
   - [ ] 진동 신호 유무 확인. 없으면 베어링 열화용 4-20 mA 센서 추가 검토
   - [ ] 주위·흡입 온도 신호 유무 확인. 있으면 이상탐지 모델 입력에 추가 (쿨러 오염 탐지 개선)
-  - [ ] 실물 정상 데이터로 이상탐지 모델 계수를 다시 맞추고 정상 잔차 크기를 다시 확인 (시뮬레이터 성능은 상한에 가깝다). 방법과 필요한 기간은 3단계 "가상 실물 재보정 시험"에서 미리 정한다
+  - [ ] 실물 정상 데이터로 이상탐지 모델 계수를 다시 맞추고 정상 잔차 크기를 다시 확인 (시뮬레이터 성능은 상한에 가깝다). 방법과 기간: `uv run python -m pdm.recalibrate`로 정상 운전 7일(주말 포함), `linear` (3단계 "가상 실물 재보정 시험"). 그전까지는 공통 모델로 감시하되, 값이 다른 기계면 정상일 때도 알람이 켜질 수 있다
 
 ## 1단계 범위 (완료): 정상 운전 골격
 고장 없이 정상 운전을 끝에서 끝까지 보는 것이 목표.
@@ -202,10 +183,10 @@ AtlasCopcoSim/
   .venv/           # uv가 생성, git 제외
   .streamlit/      # 대시보드 색상 테마
   launcher.py      # 시뮬레이터 + 수집기 + 탐지기 + 대시보드를 한 번에 실행
-  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch(정식 v1), batch_curves(v0 시절), anomaly, rul, bench(7단계 비교 모델) (.yaml)
+  config/          # ga_vsd, register_map, scenario, faults, fault_panel, variation, simulator, pdm, batch(정식 v1), batch_curves(v0 시절), batch_pseudo_real·batch_v1_normal(재보정 시험), anomaly, rul, bench(7단계 비교 모델) (.yaml)
   common/          # 양쪽이 함께 쓰는 설정 로딩과 레지스터 변환 (config.py, register_map.py, fault_panel.py)
   simulator/       # scenario.py, physics.py, controller.py, faults.py, variation.py, machine.py, labels.py, modbus_server.py, main.py
-  pdm/             # collector.py, storage.py, detector.py, diagnosis.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
+  pdm/             # collector.py, storage.py, detector.py, recalibrate.py(실물 재보정 명령), diagnosis.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
     views/         # 대시보드 화면별 코드
     anomaly/       # 이상탐지 모델 (features.py 구간 평균, model.py 정상 거동 모델)
     rul/           # RUL 모델 (model.py 건강 지표, 추세 맞춤, 외삽)
@@ -213,7 +194,7 @@ AtlasCopcoSim/
   bench/           # 7단계 비교 모델. 이상탐지 (anomaly.py: 비교 틀, 부스팅 회귀, Isolation Forest / deep.py: 오토인코더, LSTM),
                    # RUL (rul.py: 랜덤포레스트, 부스팅, LSTM, 1D-CNN / nets.py: 신경망). 측정값만 읽고 알람·예측 형식으로 낸다
   scoring/         # 채점 (truth.py, alarms.py, score.py, baseline.py), 이상탐지 학습·적용 (train_anomaly.py, detect.py),
-                   # RUL 채점·학습·적용 (predictions.py, score_rul.py, baseline_rul.py, train_rul.py, predict_rul.py). 정답을 읽는 유일한 곳. 모델은 alarms.py·predictions.py만 쓴다
+                   # RUL 채점·학습·적용 (predictions.py, score_rul.py, baseline_rul.py, train_rul.py, predict_rul.py), 재보정 시험 (recalib_test.py). 정답을 읽는 유일한 곳. 모델은 alarms.py·predictions.py만 쓴다
   models/          # 기본 이상탐지·RUL 모델 (nbm_v3.json, rul_v4.json. 이전 nbm_v2.json과 짝 rul_v1·rul_v2.json. git에 포함. config/pdm.yaml의 anomaly_model, rul_model)
   tests/
   docs/            # 상세 문서(dashboard, architecture, faults, anomaly, rul, dataset, compare .md)와 그림(architecture.svg, screenshots/). README에는 소개·설치·실행만 둔다

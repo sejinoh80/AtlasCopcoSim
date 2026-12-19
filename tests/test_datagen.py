@@ -2,13 +2,15 @@
 
 import asyncio
 import csv
+import json
 import sqlite3
 
 import pytest
 
+from common.config import load_yaml
 from common.register_map import RegisterMap
 from datagen.batch import (
-    MIN_DUTY, check_weekday, load_sources, longest_h, plan, read_manifest, run_batch, run_seed,
+    MIN_DUTY, check_weekday, load_sources, longest_h, plan, read_manifest, run_batch, run_seed, shifted_sources,
 )
 from datagen.generate import EndRule, RunSpec, generate, paths, record, start_ts
 from pdm.collector import Collector
@@ -229,3 +231,34 @@ def test_parallel_matches_sequential(tmp_path):
         assert measurements(paths(tmp_path / "seq", run_id)[0]) == measurements(
             paths(tmp_path / "par", run_id)[0]
         )
+
+
+def test_shifted_split_changes_only_that_machine(tmp_path):
+    """shift가 있는 구분만 기준값이 옮겨지고, 무엇을 옮겼는지 실행 조건에 남는다."""
+    shift = {"vibration.base_mm_s": {"scale": 3}}
+    cfg = {
+        "name": "t", "seed": 1, "start_date": START, "sample_s": 60, "repeats": 1,
+        "splits": {"plain": {"units": [0, 0], "scenarios": ["normal"]},
+                   "moved": {"units": [1, 1], "scenarios": ["normal"], "shift": shift}},
+        "end": {"after_faults_h": 1, "after_trip_h": 1, "normal_h": 1, "max_h": 2},
+    }
+    run_batch(cfg, tmp_path / "t", 1)
+    plain, moved = (json.loads(next((tmp_path / "t" / "labels").glob(f"{r}_*.json")).read_text(encoding="utf-8"))
+                    for r in ("run0001", "run0002"))
+    base = load_yaml("ga_vsd.yaml")["vibration"]["base_mm_s"]
+    assert "shift" not in plain and plain["parameters"]["vibration.base_mm_s"]["base"] == base
+    assert moved["shift"] == shift
+    assert moved["parameters"]["vibration.base_mm_s"]["base"] == pytest.approx(base * 3)
+    with pytest.raises(ValueError):
+        cfg["splits"]["moved"]["shift"] = {"vibration.none": {"scale": 3}}
+        run_batch(cfg, tmp_path / "bad", 1)
+    assert not (tmp_path / "bad").exists()  # 잘못된 설정은 만들기 전에 거부한다
+
+
+def test_pseudo_real_config_is_valid():
+    cfg, sources = load_yaml("batch_pseudo_real.yaml"), load_sources()
+    by_split = shifted_sources(cfg, sources)
+    assert by_split["pr_same"] is sources
+    parts = [set(by_split[k]["shift"]) for k in ("pr_hot", "pr_gap", "pr_oil", "pr_vib")]
+    assert set(by_split["pr_all"]["shift"]) == set().union(*parts)
+    assert len(plan(cfg, sources["faults"]["scenarios"])) == 6 * 3 * 7

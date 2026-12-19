@@ -28,6 +28,7 @@ from common.config import ROOT, load_yaml
 from datagen.generate import EndRule, RunResult, RunSpec, generate, paths
 from simulator.faults import GIVE_UP_RATIO
 from simulator.machine import load_configs
+from simulator.variation import apply_shift
 
 log = logging.getLogger("datagen")
 
@@ -49,12 +50,22 @@ def splits(cfg: dict) -> dict[str, tuple[list[int], list[str]]]:
 
     splits: {이름: {units: [처음, 끝], scenarios: [...]}}   구분마다 시나리오가 다르다 (v1부터)
     units: {이름: [처음, 끝]} + scenarios: [...]             모든 구분이 같은 시나리오 (v0)
+    splits의 구분에는 선택 항목 shift(기준값을 옮긴 기계)를 더할 수 있다 (shifted_sources).
     """
     if "splits" in cfg:
         if "units" in cfg or "scenarios" in cfg:
             raise ValueError("splits와 units·scenarios를 함께 쓰지 않는다")
         return {name: (s["units"], s["scenarios"]) for name, s in cfg["splits"].items()}
     return {name: (units, cfg["scenarios"]) for name, units in cfg["units"].items()}
+
+
+def shifted_sources(cfg: dict, sources: dict) -> dict[str, dict]:
+    """구분별 설정. shift가 있는 구분은 ga_vsd의 기준값을 옮기고(simulator.variation.apply_shift) 옮긴 내용을 남긴다."""
+    out = {}
+    for name in splits(cfg):
+        shift = cfg.get("splits", {}).get(name, {}).get("shift")
+        out[name] = sources | {"ga_vsd": apply_shift(sources["ga_vsd"], shift), "shift": shift} if shift else sources
+    return out
 
 
 def plan(cfg: dict, scenarios: dict) -> list[RunSpec]:
@@ -153,6 +164,7 @@ def run_batch(cfg: dict, batch_dir: Path, workers: int, sources: dict | None = N
     sources = sources or load_sources()
     check_weekday(cfg, sources)
     runs = plan(cfg, sources["faults"]["scenarios"])
+    by_split = shifted_sources(cfg, sources)
     prepare(batch_dir, cfg, sources)
     manifest = batch_dir / "manifest.csv"
     old = read_manifest(manifest)
@@ -169,7 +181,7 @@ def run_batch(cfg: dict, batch_dir: Path, workers: int, sources: dict | None = N
         return []
 
     end = EndRule(**cfg["end"])
-    jobs = [(s, end, batch_dir, cfg["start_date"], cfg["sample_s"], sources) for s in pending]
+    jobs = [(s, end, batch_dir, cfg["start_date"], cfg["sample_s"], by_split[s.split]) for s in pending]
     workers = max(1, min(workers, len(pending)))
     made: list[RunResult] = []
     t0 = time.perf_counter()
@@ -215,6 +227,7 @@ def longest_h(faults: list[dict], end: EndRule) -> float:
 def describe(cfg: dict, batch_dir: Path, sources: dict) -> None:
     """--dry-run: 실행 목록 요약과 디스크 사용량 상한."""
     check_weekday(cfg, sources)
+    shifted_sources(cfg, sources)  # 잘못된 shift를 만들기 전에 알린다
     scenarios = sources["faults"]["scenarios"]
     runs = plan(cfg, scenarios)
     old = read_manifest(batch_dir / "manifest.csv")

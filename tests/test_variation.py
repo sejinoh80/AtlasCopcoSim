@@ -5,7 +5,7 @@ import pytest
 from common.config import load_yaml
 from simulator.controller import FAULT_NONE, State
 from simulator.machine import Machine
-from simulator.variation import CLIP_SIGMA, make_site, make_unit
+from simulator.variation import CLIP_SIGMA, apply_shift, make_site, make_unit
 
 BASE = load_yaml("ga_vsd.yaml")
 VAR = load_yaml("variation.yaml")
@@ -153,3 +153,28 @@ def test_hottest_site_runs_without_warning():
     for _ in range(4 * 3600):
         m.step()
     assert m.controller.state is State.LOADED and m.controller.fault == FAULT_NONE
+
+
+def test_shift_moves_the_reference_before_unit_variation():
+    before = copy.deepcopy(BASE)
+    shift = {"thermal.valve_open_start_c": {"add": 20}, "vibration.base_mm_s": {"scale": 2.5}}
+    shifted = apply_shift(BASE, shift)
+    assert BASE == before
+    assert shifted["thermal"]["valve_open_start_c"] == BASE["thermal"]["valve_open_start_c"] + 20
+    assert shifted["vibration"]["base_mm_s"] == pytest.approx(BASE["vibration"]["base_mm_s"] * 2.5)
+    assert apply_shift(BASE, None) == BASE
+    # 개체의 흔들림은 같은 난수로 뽑되 rel은 옮긴 값 기준이다
+    a, b = make_unit(BASE, VAR, 7)[0], make_unit(shifted, VAR, 7)[0]
+    assert b["vibration"]["base_mm_s"] == pytest.approx(a["vibration"]["base_mm_s"] * 2.5)
+    assert b["thermal"]["valve_open_start_c"] == pytest.approx(a["thermal"]["valve_open_start_c"] + 20)
+    assert b["pneumatic"] == a["pneumatic"] and b["sensors"] == a["sensors"]
+
+
+@pytest.mark.parametrize("shift", [
+    {"thermal.no_such": {"add": 1}}, {"thermal": {"add": 1}}, {"machine.model": {"scale": 2}},
+    {"vibration.base_mm_s": {"scale": 0}}, {"vibration.base_mm_s": {"scale": 2, "add": 1}}, {"vibration.base_mm_s": {"rel": 1}},
+    {"vibration.base_mm_s": 2},
+])
+def test_bad_shift_is_rejected(shift):
+    with pytest.raises(ValueError):
+        apply_shift(BASE, shift)

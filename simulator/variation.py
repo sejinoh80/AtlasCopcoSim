@@ -3,6 +3,9 @@
 설정은 config/variation.yaml. 개체 번호가 없으면 기준 기계(config/ga_vsd.yaml 그대로)다.
 개체가 설치된 공장의 환경(평균 기온, 수요 수준 등)도 개체 번호로 정한다 (make_site, config/scenario.yaml을 바꾼다).
 뽑은 값은 정답 기록용으로 함께 돌려준다. 예지보전 시스템은 이 값을 알 수 없어야 한다.
+
+기준값 이동(apply_shift)은 개체 간 차이와 다르다: 기준 기계 자체를 옮겨, 시뮬레이터의 추정값이 실물과 다른 경우를
+흉내 낸다 (가상 실물, config/batch_pseudo_real.yaml). make_unit보다 먼저 적용해 rel 흔들림은 옮긴 값 기준이 된다.
 """
 
 import copy
@@ -43,16 +46,36 @@ def _draw(rng: np.random.Generator, spec: dict, base: float, path: str) -> float
     raise ValueError(f"{path}: 알 수 없는 형식 {kind!r}")
 
 
+def _locate(cfg: dict, path: str, source: str) -> tuple[dict, str]:
+    """항목 경로('thermal.cooler_ua_kw_k') → (그 항목이 든 사전, 항목 이름). 숫자 항목이 아니면 오류."""
+    *parents, leaf = path.split(".")
+    node = cfg
+    for key in parents:
+        node = node.get(key) if isinstance(node, dict) else None
+    if not isinstance(node, dict) or isinstance(node.get(leaf), (bool, dict, list, str, type(None))):
+        raise ValueError(f"{path}: {source}에 없는 숫자 항목")
+    return node, leaf
+
+
+def apply_shift(base: dict, shift: dict | None) -> dict:
+    """기준값을 옮긴 기종 설정. shift: {경로: {scale: 배율} 또는 {add: 더할 값}}. base는 바꾸지 않는다."""
+    cfg = copy.deepcopy(base)
+    for path, spec in (shift or {}).items():
+        node, leaf = _locate(cfg, path, "config/ga_vsd.yaml")
+        if not isinstance(spec, dict) or len(spec) != 1 or not set(spec) <= {"scale", "add"}:
+            raise ValueError(f"{path}: scale, add 중 하나만 쓴다")
+        (kind, arg), = spec.items()
+        if kind == "scale" and arg <= 0:
+            raise ValueError(f"{path}: scale은 0보다 커야 함")
+        node[leaf] = node[leaf] * arg if kind == "scale" else node[leaf] + arg
+    return cfg
+
+
 def _apply(cfg: dict, specs: dict, unit: int, prefix: str, source: str) -> dict:
     """specs(항목 경로 → 흔들림)대로 cfg의 값을 바꾼다. 뽑은 값 {경로: {base, value}}."""
     drawn = {}
     for path, spec in specs.items():
-        *parents, leaf = path.split(".")
-        node = cfg
-        for key in parents:
-            node = node.get(key) if isinstance(node, dict) else None
-        if not isinstance(node, dict) or isinstance(node.get(leaf), (bool, dict, list, type(None))):
-            raise ValueError(f"{path}: {source}에 없는 숫자 항목")
+        node, leaf = _locate(cfg, path, source)
         value = _draw(_rng(unit, prefix + path), spec, node[leaf], path)
         if isinstance(node[leaf], int) and all(isinstance(x, int) for x in spec.get("range", [0.5])):
             value = round(value)  # 정수 항목(운전 시간)에 정수 범위를 주면 정수로 뽑는다

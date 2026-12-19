@@ -81,7 +81,10 @@ def start_ts(start_date: str, start_hour: float) -> float:
 def generate(
     spec: RunSpec, end: EndRule, out_dir: Path, start_date: str, sample_s: int, sources: dict,
 ) -> RunResult:
-    """실행 한 번. sources: ga_vsd, variation, scenario, faults, register_map 설정 내용."""
+    """실행 한 번. sources: ga_vsd, variation, scenario, faults, register_map 설정 내용.
+
+    기준값을 옮긴 기계(가상 실물)면 ga_vsd는 이미 옮긴 값이고, 무엇을 옮겼는지 shift에 있다 (정답 기록용).
+    """
     wall0 = time.perf_counter()
     clean(out_dir, spec.run_id)
     db_path, part = paths(out_dir, spec.run_id)
@@ -93,7 +96,8 @@ def generate(
     ts0 = start_ts(start_date, sources["scenario"]["start_hour"])
     labels = LabelLog(
         out_dir / "labels", spec.scenario, ts0, spec.seed, spec.run_id,
-        conditions | {"split": spec.split, "repeat": spec.repeat, "start_ts": ts0, "sample_s": sample_s},
+        conditions | {"split": spec.split, "repeat": spec.repeat, "start_ts": ts0, "sample_s": sample_s}
+        | ({"shift": sources["shift"]} if sources.get("shift") else {}),
     )
     storage = Storage(part, [r.name for r in regmap.registers], time_scale=1)
 

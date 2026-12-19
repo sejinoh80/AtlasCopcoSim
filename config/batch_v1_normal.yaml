@@ -1,0 +1,22 @@
+# v1 시험 개체의 정상 운전 기록 (uv run python -m datagen.batch --config batch_v1_normal.yaml). 결과: data/batches/v1_normal/
+# 재보정 시험(scoring.recalib_test)의 v1 대조용이다. v1의 test_curves·test_long에는 normal 실행이 없어, 오탐이 난 개체 209·307을
+# 재보정할 정상 데이터가 없다. 그래서 같은 개체의 정상 운전만 따로 만든다.
+# seed, 개체, start_date가 v1과 같으므로 v1에 normal 시나리오를 넣고 더 길게 돌린 것과 같은 기계, 같은 데이터다
+# (test의 처음 336 h는 v1의 normal 실행과 같다).
+name: v1_normal
+seed: 2100
+start_date: "2026-01-05"
+sample_s: 1
+workers: null
+
+splits:
+  test:        {units: [100, 111], scenarios: [normal]}
+  test_curves: {units: [200, 211], scenarios: [normal]}
+  test_long:   {units: [300, 311], scenarios: [normal]}
+repeats: 1
+
+end:
+  after_faults_h: 24
+  after_trip_h: 1
+  normal_h: 672           # 4주. 앞 2주는 재보정에, 뒤 2주는 오탐을 세는 데 쓴다
+  max_h: 1000

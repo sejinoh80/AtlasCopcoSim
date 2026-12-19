@@ -203,3 +203,24 @@ def test_rul_off_when_models_differ(tmp_path, model_file):
     assert Detector(db, model_file, 1, tmp_path / "없음.json").rul is None
     storage.close()
     detector.close()
+
+
+def test_rul_works_with_recalibrated_model(tmp_path, model_file):
+    """RUL 모델 속 이상탐지 모델을 재보정한 것이면 바꿔 끼우고, 다른 모델을 재보정한 것이면 끈다."""
+    from pdm.detector import load_rul
+    from pdm.rul.model import RulModel
+    from tests.test_rul import frame as wear_frame, nbm, rul_cfg
+
+    rul_file = tmp_path / "r.json"
+    base = nbm()
+    RulModel(rul_cfg(), base).save(rul_file)
+    win = base.windows(wear_frame(24, wear_from_h=1000))
+    path = tmp_path / "recal.json"
+    base.recalibrate(win, "offset").recalibrate(win, "linear").save(path)  # 두 번 재보정해도 처음 모델을 가리킨다
+    recal = NormalBehaviorModel.load(path)
+    assert recal.fingerprint() != base.fingerprint()
+    rul = load_rul(rul_file, recal)
+    assert rul is not None and rul.anomaly is recal
+    other = NormalBehaviorModel.load(model_file)
+    other = other.recalibrate(other.windows(frame(24, seed=3)), "offset")
+    assert load_rul(rul_file, other) is None

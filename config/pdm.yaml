@@ -11,6 +11,7 @@ database: data/ga.sqlite
 
 # 이상탐지 모델 (탐지기 pdm.detector가 쓴다). 기본값은 정식 데이터셋 v1의 train으로 만든 nbm_v3이며,
 # 새로 학습한 모델(data/models/)을 쓰려면 이 경로를 바꾼다. 파일이 없으면 launcher는 탐지기를 띄우지 않는다.
+# 실물에서는 정상 운전 7일이 모이면 이 기계에 재보정한 모델(pdm.recalibrate)로 바꾼다 (docs/anomaly.md).
 # 이전 기본값 nbm_v2(v0)도 models/에 남겨 둔다 (rul_v1·rul_v2와 짝).
 anomaly_model: models/nbm_v3.json
 

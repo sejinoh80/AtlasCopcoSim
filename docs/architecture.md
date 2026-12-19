@@ -54,6 +54,8 @@ GA 75 VSD+ (Elektronikon) ──> SMART2NET+ ──이더넷, Modbus TCP──> 
 | `pdm.yaml` | 수집 대상 주소·포트, 폴링 주기, DB 경로, 이상탐지·RUL 모델 파일 |
 | `batch.yaml` | 학습 데이터 일괄 생성: 구분(학습·시험 조건)별 개체 범위와 시나리오, 반복 횟수, 종료 조건. 정식 데이터셋 v1 ([정의](dataset.md)) |
 | `batch_curves.yaml` | RUL 강건성 시험 데이터: 처음 보는 개체에 진행 곡선을 바꾼 고장 (`docs/rul.md`) |
+| `batch_pseudo_real.yaml` | 가상 실물: 기준값을 학습 범위 밖으로 옮긴 기계(`shift`). 재보정 시험용 ([결과](anomaly.md)) |
+| `batch_v1_normal.yaml` | v1 시험 개체의 4주 정상 운전. 재보정 시험의 v1 대조용 |
 | `anomaly.yaml` | 이상탐지 모델: 구간 길이, 판정 대상(신호·방향·고장 종류·평활 시간), 기준값 규칙 |
 | `rul.yaml` | RUL 모델: 0점 보정 구간, 추정 시작 점수, 추세 후보, 예측 구간, 대상별 건강 지표와 고장 기준선 |
 | `bench.yaml` | 7단계 비교 모델(전통 머신러닝, 딥러닝)의 모델별 설정. 공통 규칙은 `anomaly.yaml`을 그대로 쓴다 ([모델 비교](compare.md)) |
@@ -63,12 +65,13 @@ GA 75 VSD+ (Elektronikon) ──> SMART2NET+ ──이더넷, Modbus TCP──> 
 - `simulator/`: 시나리오·고장 주입기(`faults.py`) → 제어기 → 물리 모델 → 센서 → Modbus TCP 서버, 정답 라벨 로그(`labels.py`), 개체 간 차이(`variation.py`)
 - `pdm/`: 수집기 → SQLite → 집계(`analytics.py`, `history.py`) → 대시보드(`dashboard.py`, `views/`), 운전 명령 전송(`commander.py`), 고장 시험 명령(`fault_test.py`),
   탐지기(`detector.py`, SQLite → 이상탐지·RUL → SQLite)와 화면용 판정 상태·잔여 수명(`diagnosis.py`)
+- `pdm/recalibrate.py`: 이상탐지 모델을 기계 한 대의 정상 데이터로 재보정하는 명령 (실물 연결 때 쓴다)
 - `launcher.py`: 위 프로세스들을 한 번에 실행
 - `pdm/anomaly/`: 이상탐지 모델. 구간 평균(`features.py`), 정상 거동 모델의 학습·판정·저장(`model.py`). 정답은 모른다.
 - `pdm/rul/`: RUL 모델. 건강 지표, 추세 맞춤, 기준선까지 외삽(`model.py`). 정답은 모른다.
 - `scoring/`: 채점. 정답 시점(`truth.py`), 알람 형식(`alarms.py`), 지표와 결과(`score.py`), 기준선(`baseline.py`).
   정답을 읽는 곳은 여기뿐이며, 탐지 모델은 `alarms.py`만 쓴다. 이상탐지 모델의 학습(`train_anomaly.py`, 정답으로 정상 구간을 고름)과
-  데이터셋 적용(`detect.py`)도 여기 있다. RUL은 예측 형식(`predictions.py`), 채점(`score_rul.py`), 기준선(`baseline_rul.py`), 학습(`train_rul.py`, 정답으로 고장 기준선을 정함), 적용(`predict_rul.py`).
+  데이터셋 적용(`detect.py`)도 여기 있다. RUL은 예측 형식(`predictions.py`), 채점(`score_rul.py`), 기준선(`baseline_rul.py`), 학습(`train_rul.py`, 정답으로 고장 기준선을 정함), 적용(`predict_rul.py`). 재보정 시험은 `recalib_test.py`.
 - `datagen/`: 학습 데이터 일괄 생성(`batch.py`)과 실행 한 번의 생성기(`generate.py`). Modbus 원칙의 유일한 예외로,
   시뮬레이터와 `pdm`의 변환·저장 코드를 함께 쓴다. `simulator/`와 `pdm/`은 서로 import하지 않는다.
 - `bench/`: 7단계 비교 모델. 이상탐지(`anomaly.py`: 비교 틀, 부스팅 회귀, Isolation Forest / `deep.py`: 오토인코더, LSTM. PyTorch)와
