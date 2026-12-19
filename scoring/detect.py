@@ -2,7 +2,7 @@
 
 데이터셋의 모든 측정 DB(runs/*.sqlite)에 모델을 적용해 알람 파일을 만든다. 정답은 읽지 않는다.
 결과: data/detections/<데이터셋>/<모델>/<run_id>.csv (scoring.alarms 형식) → scoring.score로 채점
-모델 파일이 <이름>.json이면 자체 모델(nbm), <이름>.pkl이면 7단계 비교 모델(bench.anomaly)이다.
+모델 파일이 <이름>.json이면 지금 쓰는 모델(nbm), <이름>.pkl이면 7단계 비교 모델(bench.anomaly)이다.
 """
 
 import argparse

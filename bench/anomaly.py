@@ -1,6 +1,6 @@
-"""이상탐지 비교 모델의 공통 틀과 전통 머신러닝 모델 (부스팅 회귀 정상 거동 모델, Isolation Forest). 딥러닝은 bench.deep.
+"""이상탐지 비교 모델의 공통 틀과 전통 머신러닝 모델 (NBM 방법론의 부스팅, Isolation Forest). 딥러닝은 bench.deep.
 
-모델마다 다른 것은 학습(_fit)과 구간별 원점수(_raw)뿐이다. 나머지는 자체 모델 nbm(pdm.anomaly.model)과 같다:
+모델마다 다른 것은 학습(_fit)과 구간별 원점수(_raw)뿐이다. 나머지는 지금 쓰는 모델 nbm(pdm.anomaly.model)과 같다:
 - 입력: 정상 부하 운전 10분 구간 평균 (pdm.anomaly.features.windows, config/anomaly.yaml)
 - 정규화와 기준값: 개체를 하나씩 빼고 학습한 모델을 빠진 개체에 적용해(처음 보는 기계 역할) 원점수의 크기(σ)를 정하고,
   평활한 점수의 최댓값 × margin을 기준값으로 한다 (floor보다 낮게는 두지 않는다). 마지막 모델은 모든 개체로 학습한다.
@@ -140,7 +140,7 @@ def load(path: Path) -> BenchAnomalyModel:
 
 
 class GbrModel(BenchAnomalyModel):
-    """부스팅 회귀 정상 거동 모델: 대상마다 운전점 → 신호를 HistGradientBoosting으로 예측하고 잔차를 본다."""
+    """NBM 방법론의 부스팅 모델: 대상마다 운전점 → 신호를 HistGradientBoosting으로 예측하고 잔차를 본다."""
 
     kind = "gbr"
 

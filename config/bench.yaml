@@ -1,7 +1,7 @@
 # 7단계 비교 모델 (bench/) 설정. 구간 평균, 평활, 기준값 정하기, 알람 규칙은 config/anomaly.yaml을 그대로 쓴다
-# (자체 모델 nbm과 같은 조건에서 모델만 바꿔 비교하려는 것이다). 여기에는 모델마다 다른 것만 적는다.
+# (지금 쓰는 모델 nbm과 같은 조건에서 모델만 바꿔 비교하려는 것이다). 여기에는 모델마다 다른 것만 적는다.
 
-# 부스팅 회귀 정상 거동 모델: nbm의 예측식(회전수 3차식 + 압력 항)을 HistGradientBoosting으로 바꾼 것.
+# NBM 방법론의 부스팅 모델: nbm의 다항 회귀(회전수 3차식 + 압력 항)을 HistGradientBoosting으로 바꾼 것.
 # 판정 대상(신호, 방향, 고장, 평활 시간)은 anomaly.yaml의 targets와 같다.
 gbr:
   inputs: [motor_speed, discharge_pressure]   # nbm과 같은 운전점. 고장의 영향을 받는 신호는 넣지 않는다
@@ -20,7 +20,7 @@ iforest:
   seed: 0
 
 # 오토인코더 (bench/deep.py): 신호 전체의 구간 평균을 좁은 잠재 공간을 거쳐 재구성한다.
-# 재구성 잔차를 자체 모델과 같은 판정 대상(anomaly.yaml의 targets)으로 나눠 본다.
+# 재구성 잔차를 nbm과 같은 판정 대상(anomaly.yaml의 targets)으로 나눠 본다.
 ae:
   features: [motor_speed, discharge_pressure, fad, oil_pressure, vibration, element_outlet_temp, oil_temp,
              motor_current, power]
@@ -33,10 +33,10 @@ ae:
   seed: 0
   device: auto         # auto: GPU가 있으면 GPU로 학습. 판정은 항상 CPU
 
-# LSTM 정상 거동 모델 (bench/deep.py): 지난 history_h 동안의 10분 칸(평균 회전수, 평균 압력, 부하 비율. 정지·무부하 포함)과
+# NBM 방법론의 LSTM 모델 (bench/deep.py): 지난 history_h 동안의 10분 칸(평균 회전수, 평균 압력, 부하 비율. 정지·무부하 포함)과
 # 지금 구간의 운전점으로 지금 구간의 신호를 예측한다. 판정 대상은 anomaly.yaml의 targets와 같다.
 lstm:
-  inputs: [motor_speed, discharge_pressure]   # 지금 구간의 운전점 (자체 모델과 같음)
+  inputs: [motor_speed, discharge_pressure]   # 지금 구간의 운전점 (nbm과 같음)
   history_h: 6
   hidden: 32
   epochs: 30
@@ -47,7 +47,7 @@ lstm:
   device: auto
 
 # ---- RUL 비교 모델 (bench/rul.py) ----
-# 켜짐 조건·고장 종류·건강 지표는 자체 모델(scoring.train_rul --base, 기본 models/rul_v4.json)과 같고 RUL 값만 지도 학습한다.
+# 켜짐 조건·고장 종류·건강 지표는 지금 쓰는 RUL 모델(scoring.train_rul --base, 기본 models/rul_v4.json)과 같고 RUL 값만 지도 학습한다.
 # 공통: smooth_h 건강 지표 평활 [h], seq_len 시퀀스 길이 [구간], cv_folds 예측 구간을 정할 개체 묶음 수
 rul_rf:
   n_estimators: 300

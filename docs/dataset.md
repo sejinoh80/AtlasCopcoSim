@@ -2,7 +2,7 @@
 
 [README](../README.md)로 돌아가기
 
-7단계 모델 비교(자체 모델, 전통 머신러닝, 딥러닝)는 모두 이 데이터셋과 같은 채점 프로그램으로 한다.
+7단계 모델 비교(지금 쓰는 `nbm`·`rul`, 다른 전통 머신러닝, 딥러닝)는 모두 이 데이터셋과 같은 채점 프로그램으로 한다.
 설정은 `config/batch.yaml`이고, 만드는 방법과 파일 형식은 [학습 데이터 일괄 생성](anomaly.md#학습-데이터-일괄-생성-datagen)과 같다.
 
 ```bash
@@ -69,7 +69,7 @@ v1부터 시뮬레이터의 운전 환경이 날마다, 공장마다 다르다 (
 - 시험 구분 셋은 모델을 정한 뒤 모델마다 한 번씩 채점한다. 결과를 보고 고친 모델은 새 이름으로 다시 내고, 고친 이유를 기록한다.
 - 모델은 측정 DB만 읽는다. `manifest.csv`, `labels/`, `sources.json`은 채점·학습 정답용이다. 모델 출력은 알람(`scoring/alarms.py`)과
   RUL 예측(`scoring/predictions.py`) 형식으로만 낸다.
-- 자체 모델(`nbm`, `rul`)도 v1 `train`으로 다시 학습해 같은 조건에서 비교한다. v1로 학습한 자체 모델은 `nbm_v3`, `rul_v3`이고,
+- 지금 쓰는 모델(`nbm`: NBM 방법론의 다항 회귀(Polynomial Regression), `rul`: 열화 추세 extrapolation)도 v1 `train`으로 다시 학습해 같은 조건에서 비교한다. v1로 학습한 것은 `nbm_v3`, `rul_v3`이고,
   결과는 [이상탐지 v1 재학습](anomaly.md#v1-재학습-nbm_v3)과 [RUL v1 재학습](rul.md#v1-재학습-rul_v3)에 있다.
   기본 모델은 `nbm_v3`와 `rul_v5`(정상 기계에 RUL이 켜지는 문제를 고친 `rul_v4`에서 쿨러 잔여 수명을 뺀 것)다. 이전 기본값 `nbm_v2`, `rul_v2`는 환경이 일정한 v0로 학습했다.
 

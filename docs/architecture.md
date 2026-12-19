@@ -67,8 +67,8 @@ GA 75 VSD+ (Elektronikon) ──> SMART2NET+ ──이더넷, Modbus TCP──> 
   탐지기(`detector.py`, SQLite → 이상탐지·RUL → SQLite)와 화면용 판정 상태·잔여 수명(`diagnosis.py`)
 - `pdm/recalibrate.py`: 이상탐지 모델을 기계 한 대의 정상 데이터로 재보정하는 명령 (실물 연결 때 쓴다)
 - `launcher.py`: 위 프로세스들을 한 번에 실행
-- `pdm/anomaly/`: 이상탐지 모델. 구간 평균(`features.py`), 정상 거동 모델의 학습·판정·저장(`model.py`). 정답은 모른다.
-- `pdm/rul/`: RUL 모델. 건강 지표, 추세 맞춤, 기준선까지 외삽(`model.py`). 정답은 모른다.
+- `pdm/anomaly/`: 이상탐지 모델. 구간 평균(`features.py`), 정상 거동 모델링(NBM) 방법론의 다항 회귀(Polynomial Regression) 모델 학습·판정·저장(`model.py`). 정답은 모른다.
+- `pdm/rul/`: RUL 모델. 건강 지표, 추세 맞춤, 기준선까지 extrapolation(`model.py`). 정답은 모른다.
 - `scoring/`: 채점. 정답 시점(`truth.py`), 알람 형식(`alarms.py`), 지표와 결과(`score.py`), 기준선(`baseline.py`).
   정답을 읽는 곳은 여기뿐이며, 탐지 모델은 `alarms.py`만 쓴다. 이상탐지 모델의 학습(`train_anomaly.py`, 정답으로 정상 구간을 고름)과
   데이터셋 적용(`detect.py`)도 여기 있다. RUL은 예측 형식(`predictions.py`), 채점(`score_rul.py`), 기준선(`baseline_rul.py`), 학습(`train_rul.py`, 정답으로 고장 기준선을 정함), 적용(`predict_rul.py`). 재보정 시험은 `recalib_test.py`.

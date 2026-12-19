@@ -1,4 +1,4 @@
-"""7단계 RUL 비교 모델 (bench.rul): 특징(켜짐 조건은 자체 모델과 같음, 미래를 안 씀), 학습·추정, 저장, 적용 스크립트."""
+"""7단계 RUL 비교 모델 (bench.rul): 특징(켜짐 조건은 지금 쓰는 모델과 같음, 미래를 안 씀), 학습·추정, 저장, 적용 스크립트."""
 
 import math
 from pathlib import Path
@@ -66,7 +66,7 @@ def test_features_follow_base_gating_and_are_causal():
     assert seq.shape == (len(rows), 12, 4)
     first = RulModel(rul_cfg(), nbm()).estimate(df)
     first_on = next(e.ts for e in first if e.rul_h is not None)
-    assert rows["ts"].min() <= first_on  # 자체 모델과 같은 켜짐 조건 (자체 모델은 추세를 맞출 수 있을 때부터 낸다)
+    assert rows["ts"].min() <= first_on  # 지금 쓰는 모델(rul)과 같은 켜짐 조건 (rul은 추세를 맞출 수 있을 때부터 낸다)
     assert rows["frac"].iloc[-1] == pytest.approx(1.0, abs=0.1)  # 고장 시점에 기준선 근처
     cut = 35 * H
     part, part_seq, _ = model.features(df[df.ts < cut])

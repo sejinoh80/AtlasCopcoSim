@@ -1,4 +1,4 @@
-"""딥러닝 비교 모델 (PyTorch): 오토인코더, LSTM 정상 거동 모델. 공통 틀은 bench.anomaly와 같다.
+"""딥러닝 비교 모델 (PyTorch): 오토인코더, NBM 방법론의 LSTM. 공통 틀은 bench.anomaly와 같다.
 
 - 학습은 GPU가 있으면 GPU로 한다. 판정(원점수 계산)은 항상 CPU로 한다: 데이터셋 적용은 여러 프로세스가 나눠 하므로
   프로세스마다 GPU를 잡지 않게 하려는 것이다. 신경망은 작아서 CPU로도 빠르다.
@@ -88,7 +88,7 @@ class _Autoencoder(nn.Module):
 class AeModel(BenchAnomalyModel):
     """오토인코더: 표준화한 신호 전체의 구간 평균을 좁은 잠재 공간을 거쳐 재구성한다.
 
-    채널은 자체 모델과 같은 판정 대상이며, 원점수 = 방향 × (실측으로 계산한 신호 - 재구성으로 계산한 신호).
+    채널은 nbm과 같은 판정 대상이며, 원점수 = 방향 × (실측으로 계산한 신호 - 재구성으로 계산한 신호).
     """
 
     kind = "ae"
@@ -128,7 +128,7 @@ class AeModel(BenchAnomalyModel):
         return out
 
 
-# ---- LSTM 정상 거동 모델 ----------------------------------------------------------
+# ---- NBM 방법론의 LSTM 모델 ----------------------------------------------------------
 
 CONTEXT = ("ctx_speed", "ctx_pressure", "ctx_loaded")  # 10분 칸마다: 평균 회전수, 평균 토출 압력, 부하 운전 비율
 
@@ -159,8 +159,8 @@ class _Lstm(nn.Module):
 
 
 class LstmModel(BenchAnomalyModel):
-    """LSTM 정상 거동 모델: 지난 history_h 동안의 운전 흐름(정지·무부하 포함)과 지금 구간의 운전점으로
-    지금 구간의 신호를 예측한다. 채널과 원점수는 자체 모델과 같다 (방향 × (실측 - 예측))."""
+    """NBM 방법론의 LSTM 모델: 지난 history_h 동안의 운전 흐름(정지·무부하 포함)과 지금 구간의 운전점으로
+    지금 구간의 신호를 예측한다. 채널과 원점수는 nbm과 같다 (방향 × (실측 - 예측))."""
 
     kind = "lstm"
 
@@ -174,7 +174,7 @@ class LstmModel(BenchAnomalyModel):
         return list(dict.fromkeys(cols))
 
     def windows(self, df: pd.DataFrame) -> pd.DataFrame:
-        """판정 구간(자체 모델과 같음)에 그 구간까지 steps칸의 운전 흐름을 열로 붙인다. 기록 전은 0(정지)으로 본다."""
+        """판정 구간(nbm과 같음)에 그 구간까지 steps칸의 운전 흐름을 열로 붙인다. 기록 전은 0(정지)으로 본다."""
         win = super().windows(df)
         n, w = self.steps(), self.cfg["window_s"]
         names = [f"{c}_{k}" for k in range(n) for c in CONTEXT]

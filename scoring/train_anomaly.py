@@ -60,7 +60,7 @@ def train(batch_dir: Path, cfg: dict, workers: int = 1) -> NormalBehaviorModel:
 
 
 def train_bench(batch_dir: Path, kind: str, workers: int = 1):
-    """비교 모델 학습 (bench.anomaly). 정상 구간 고르기는 자체 모델과 같다."""
+    """비교 모델 학습 (bench.anomaly). 정상 구간 고르기는 nbm과 같다."""
     from bench.anomaly import make
 
     model = make(kind)
@@ -74,11 +74,11 @@ def train_bench(batch_dir: Path, kind: str, workers: int = 1):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="이상탐지 모델(정상 거동 모델) 학습")
+    parser = argparse.ArgumentParser(description="이상탐지 모델 학습 (기본은 정상 거동 모델링(NBM)의 다항 회귀)")
     parser.add_argument("--batch", required=True, help="데이터셋 이름 (data/batches/<이름>)")
     parser.add_argument("--name", required=True, help="모델 이름 → data/models/<이름>.json (비교 모델은 .pkl)")
-    parser.add_argument("--kind", default="nbm", help="nbm(자체 모델, 기본) 또는 비교 모델 gbr, iforest, ae, lstm")
-    parser.add_argument("--config", default="anomaly.yaml", help="config/ 안의 설정 파일 (자체 모델)")
+    parser.add_argument("--kind", default="nbm", help="nbm(NBM의 다항 회귀, 기본) 또는 비교 모델 gbr, iforest, ae, lstm")
+    parser.add_argument("--config", default="anomaly.yaml", help="config/ 안의 설정 파일 (nbm)")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args()
     if args.kind != "nbm":

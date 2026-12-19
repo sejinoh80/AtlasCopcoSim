@@ -13,7 +13,7 @@ RUL 모델에서 학습하는 것은 대상별 고장 기준선뿐이다 (추세
 결과: data/models/<이름>.json (이상탐지 모델을 함께 담는다)
 
 --kind rf|gbm|lstm|cnn: 7단계 비교 모델 (bench.rul, 설정 config/bench.yaml). 켜짐 조건·고장 종류·건강 지표는 --base의
-자체 RUL 모델과 같고, RUL 값을 학습용 개체의 정답 RUL(고장 시점까지의 달력 시간)로 지도 학습한다. data/models/<이름>.pkl
+지금 쓰는 RUL 모델(rul)과 같고, RUL 값을 학습용 개체의 정답 RUL(고장 시점까지의 달력 시간)로 지도 학습한다. data/models/<이름>.pkl
 예: uv run python -m scoring.train_rul --batch v1 --kind gbm --base models/rul_v4.json --name rul_gbm_v1
 """
 
@@ -183,9 +183,9 @@ def train_bench(batch_dir: Path, kind: str, base_path: Path, workers: int = 1):
 def main() -> None:
     parser = argparse.ArgumentParser(description="RUL 모델 학습 (고장 기준선)")
     parser.add_argument("--batch", required=True, help="데이터셋 이름 (data/batches/<이름>)")
-    parser.add_argument("--anomaly", help="이상탐지 모델 이름 (data/models/ 또는 models/의 <이름>.json). 자체 모델에 필요")
-    parser.add_argument("--kind", default="rul", help="rul(자체 모델, 기본) 또는 비교 모델 rf, gbm, lstm, cnn")
-    parser.add_argument("--base", default="models/rul_v4.json", help="비교 모델의 켜짐 조건을 가져올 자체 RUL 모델 (저장소 기준 경로)")
+    parser.add_argument("--anomaly", help="이상탐지 모델 이름 (data/models/ 또는 models/의 <이름>.json). --kind rul에 필요")
+    parser.add_argument("--kind", default="rul", help="rul(열화 추세 extrapolation, 기본) 또는 비교 모델 rf, gbm, lstm, cnn")
+    parser.add_argument("--base", default="models/rul_v4.json", help="비교 모델의 켜짐 조건을 가져올 rul 모델 (저장소 기준 경로)")
     parser.add_argument("--name", required=True, help="모델 이름 → data/models/<이름>.json")
     parser.add_argument("--config", default="rul.yaml", help="config/ 안의 설정 파일")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
@@ -200,7 +200,7 @@ def main() -> None:
         print(f"저장: {path}")
         return
     if not args.anomaly:
-        parser.error("자체 모델(--kind rul)은 --anomaly가 필요합니다")
+        parser.error("--kind rul은 --anomaly가 필요합니다")
     anomaly = NormalBehaviorModel.load(anomaly_path(args.anomaly))
     anomaly.info["name"] = Path(args.anomaly).stem
     model = train(BATCH_DIR / args.batch, load_yaml(args.config), anomaly, args.workers)

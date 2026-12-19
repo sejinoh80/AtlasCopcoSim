@@ -55,7 +55,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 제어·보호 설정 (설정 압력, 정지·재기동 압력, 온도 경고 110 °C·정지 120 °C)
   - [ ] (미래 작업) 정상 운전 온도, 오일 압력, 진동, 정비 주기 (취급설명서 원본이나 실측 자료 필요)
   - [ ] (미래 작업) 실물 Elektronikon의 경고·정지 목록 확인과 반영 (필터 차압, 정비 주기 타이머, 모터 과부하 등). 지금 시뮬레이터 컨트롤러는 엘리먼트 출구 온도 경고·정지만 있어, 기준선 `controller`는 시뮬레이터 기준의 바닥선이다
-  - 위 두 항목은 아트라스콥코 자료를 구하기 어렵다. 그래서 목표를 "정확한 값"에서 "값이 틀려도 실물에서 동작함을 미리 증명"으로 바꾼다 (2026-12-17 검토). 이상탐지·RUL은 절대값을 외우지 않게 되어 있고(정상 거동 모델, 기계별 0점 보정), 실물에서는 어차피 8단계에서 실물 정상 데이터로 다시 맞춘다
+  - 위 두 항목은 아트라스콥코 자료를 구하기 어렵다. 그래서 목표를 "정확한 값"에서 "값이 틀려도 실물에서 동작함을 미리 증명"으로 바꾼다 (2026-12-17 검토). 이상탐지·RUL은 절대값을 외우지 않게 되어 있고(정상 거동 모델링(NBM), 기계별 0점 보정), 실물에서는 어차피 8단계에서 실물 정상 데이터로 다시 맞춘다
   - [ ] (미래 작업) 현장 보유 기계에서 직접 읽기. 아트라스콥코를 거치지 않는다
     - Elektronikon 화면: 측정값 메뉴(엘리먼트 출구 온도 등 현재값), 설정 메뉴(경고·정지 기준값과 지연, 정비 계획 타이머·주기). 화면 사진으로 정상 온도·경고 목록·정비 주기를 한 번에 확인할 수 있을 가능성이 크다
     - 현장 정비 기록(정비 업체 보고서, 교체 이력): 실제 정비 주기와 고장 이력
@@ -74,29 +74,29 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 고속 자동 수집 (`datagen/`, `config/batch.yaml`, `data/batches/`). Modbus 원칙의 예외, 위 "결정된 사항" 참고
   - [x] 정식 데이터셋 v1 정의 (`docs/dataset.md`, `config/batch.yaml`). 3단계 남은 보정은 기다리지 않는다(바뀌면 v2). 구분 넷 `train`·`test`·`test_curves`·`test_long`(구분마다 처음 보는 개체, `batch.yaml`의 `splits`), 공장 환경 변동(`variation.yaml`의 `site`: 평균 기온·수요 수준·주말 가동, `scenario.yaml`: 날씨·생산량 변동·주말), 열화 기간을 늘린 `*_long` 시나리오, RUL 채점의 "고장 시점 없이 끝난 고장 실행" 틀린 추정 비율
   - [x] v1 생성 (`uv run python -m datagen.batch` → `data/batches/v1/`. 404회, 91,045 h, 32 GB, 8코어 75분)
-- [x] 5단계: 이상탐지 (7단계 비교 결과 자체 모델 `nbm`을 계속 쓴다)
+- [x] 5단계: 이상탐지 (7단계 비교 결과 정상 거동 모델링(NBM) 방법론의 다항 회귀(Polynomial Regression) 모델 `nbm`을 계속 쓴다)
   - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
   - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (학습과 모델 비교에는 개체별 시운전 정상 데이터를 쓰지 않음. 실물에서는 7일 뒤 기계별로 재보정한다, 7단계)
   - [x] 대시보드에 탐지 결과·알람 표시 (탐지기 `pdm/detector.py`가 같은 DB의 `anomaly_*` 표에 쓰고 대시보드는 읽기만 한다. 진단 화면, 홈 알림, 고장 시험 화면)
-- [x] 6단계: RUL 모델과 평가. 자체 모델(이상탐지 잔차의 추세를 고장 기준선까지 외삽)로 한다. 이유와 결과는 `docs/rul.md`
+- [x] 6단계: RUL 모델과 평가. 열화 추세 extrapolation(이상탐지 잔차의 추세를 고장 기준선까지 이어 남은 시간을 구함)으로 한다. 이유와 결과는 `docs/rul.md`
   - [x] 채점 프로그램 (시점별 오차, 늦은 예측, 예측 지평, 정상 구간 추정). `scoring/score_rul.py`, 예측 형식 `scoring/predictions.py`, 기준선 `mean`·`none`
-  - [x] 자체 모델 1차 (`pdm/rul/`, `config/rul.yaml`, `data/models/rul_v1.json`). 건강 지표는 기계별 0점 보정(기록 처음 12시간)을 한다. 기준선은 설정값이 없으면 학습용 개체에서 정한다(시뮬레이터 임시값)
+  - [x] 열화 추세 extrapolation 1차 (`pdm/rul/`, `config/rul.yaml`, `data/models/rul_v1.json`). 건강 지표는 기계별 0점 보정(기록 처음 12시간)을 한다. 기준선은 설정값이 없으면 학습용 개체에서 정한다(시뮬레이터 임시값)
   - [x] 고장 시점 정의 검토: "신호가 한계에 닿은 때"는 실물에 더 가깝다. 단, 정답은 참값으로 정하고 쿨러는 출구 온도 경고로 정의한다. 기존 데이터로는 필터 고장만 크게 좋아지고 S자 곡선은 그대로다 (`docs/rul.md` 6-5)
   - [x] 고장 시점 정의 적용: `faults.yaml`의 `after_full: continue`(100% 뒤에도 열화 진행), 라벨의 `limit`·`warning` 이벤트, 정답 `limit` 정의(이전은 `severity`, 채점의 `--failure`), 기준선 설정값(쿨러만 경고 때 값 학습), 민감도 시험(`--threshold-scale`). 데이터 `v0_limit`·`v0_curves_limit`, 기본 모델 `models/rul_v2.json`. 같은 데이터에서 λ 0.7~0.9가 12~22%p 오르지만 기준선을 10% 틀리면 이득이 대부분 사라진다. 쿨러·곡선 모양 문제는 그대로 (`docs/rul.md` 6-5)
   - [x] 진행 곡선을 바꾼 데이터로 강건성 시험 (`faults.yaml`의 `curve`: S자·두 속도, `config/batch_curves.yaml` → `v0_curves`). S자는 모두 일찍, 꺾이기 전 두 속도는 크게 늦게 예측한다. 결과와 2차 모델 후보는 `docs/rul.md`
   - [x] 탐지기·대시보드 연결 (탐지기가 같은 구간 평균으로 계산해 `rul_*` 표에 쓴다. 진단·홈·정비·고장 시험 화면. 기본 모델 `models/rul_v2.json`(지금은 `rul_v5`), RUL 모델 속 이상탐지 모델이 `anomaly_model`과 같아야 켜진다)
   - [x] 쿨러는 탐지만 하고 잔여 수명은 내지 않는다 (2026-12-19 확정. `config/rul.yaml`의 `no_estimate`, `rul_v5`). 고장 시점이 날씨·부하에 달려 있는데 주위 온도와 쿨러 입출구 신호가 없어 0~22%만 맞혔고 대부분 늦게 예측했다. 쿨러 고장 주입과 이상탐지는 그대로 둔다. 선행 사례와 결과는 `docs/rul.md`의 "쿨러 제외"
   - [x] 2차 개선은 하지 않고 한계로 남긴다 (2026-12-19 확정). 곡선 모양(`test_curves` 쿨러 제외 3~16%)은 비교 모델도 풀지 못했고, `mean` 섞기는 열화 기간을 외워 실물에 쓸 수 없다. 최근 구간 가중은 시험하지 않았다. 늦은 예측(절반 안팎)은 예측 구간의 이른 쪽으로 정비 날짜를 잡는 운영 규칙으로 다룬다. 이유는 `docs/rul.md`의 "2차 개선을 하지 않은 이유"
-- [x] 7단계: 모델 비교 (전통 머신러닝, 딥러닝). 5·6단계의 자체 모델과 같은 데이터셋(v1)·같은 채점 프로그램으로 비교해 실물에 쓸 모델을 정한다
-  - 정식 데이터셋 v1(`docs/dataset.md`) 생성 뒤에 한다. 자체 모델(`nbm`, `rul`)도 v1 `train`으로 다시 학습해 비교한다. 비교 모델도 알람(`scoring/alarms.py`)·RUL 예측(`scoring/predictions.py`) 형식으로만 내고 정답을 읽지 않는다
+- [x] 7단계: 모델 비교 (전통 머신러닝, 딥러닝). 5·6단계의 모델(`nbm`, `rul`)과 같은 데이터셋(v1)·같은 채점 프로그램으로 비교해 실물에 쓸 모델을 정한다
+  - 정식 데이터셋 v1(`docs/dataset.md`) 생성 뒤에 한다. `nbm`과 `rul`도 v1 `train`으로 다시 학습해 비교한다. 비교 모델도 알람(`scoring/alarms.py`)·RUL 예측(`scoring/predictions.py`) 형식으로만 내고 정답을 읽지 않는다
   - 새 의존성(scikit-learn, PyTorch 등)은 이 단계에서 `uv add`로 더한다. PyTorch는 CUDA 빌드(`pyproject.toml`의 `pytorch-cu132` 저장소)
-  - [x] 자체 모델 v1 재학습·채점 (`nbm_v3`, `rul_v3`, `data/scores/v1/`). 결과는 `docs/anomaly.md`·`docs/rul.md`의 "v1 재학습"
+  - [x] `nbm`·`rul` v1 재학습·채점 (`nbm_v3`, `rul_v3`, `data/scores/v1/`). 결과는 `docs/anomaly.md`·`docs/rul.md`의 "v1 재학습"
   - [x] 정상인 기계에 RUL이 켜지는 문제 수정: 켜는 점수도 0점 보정 (`config/rul.yaml`의 `activate_zero`, `rul_v4`). 정상 구간 추정 13.4% → 0% (`docs/rul.md`)
   - [x] 기본 모델을 `models/nbm_v3.json`·`models/rul_v4.json`(지금은 쿨러를 뺀 `rul_v5`)으로 교체 (`config/pdm.yaml`)
-  - [x] 이상탐지: 전통 머신러닝(Isolation Forest, 부스팅 회귀 정상 거동 모델)과 딥러닝(오토인코더, LSTM)을 `nbm`과 비교. 결과는 `docs/compare.md`. 결론: 실물에는 `nbm`을 계속 쓴다 (`gbr`·`lstm`은 같은 수준, `iforest`·`ae`는 크게 뒤짐). 남은 오차는 개체 간 차이(개체 209, 307)와 공장 기온
+  - [x] 이상탐지: 전통 머신러닝(Isolation Forest, NBM 방법론의 부스팅)과 딥러닝(오토인코더, NBM 방법론의 LSTM)을 `nbm`과 비교. 결과는 `docs/compare.md`. 결론: 실물에는 `nbm`을 계속 쓴다 (`gbr`·`lstm`은 같은 수준, `iforest`·`ae`는 크게 뒤짐). 남은 오차는 개체 간 차이(개체 209, 307)와 공장 기온
     - [x] 비교 틀(`bench/anomaly.py`, `config/bench.yaml`, `train_anomaly.py --kind`)과 전통 머신러닝: `gbr_v1`은 `nbm_v3`와 사실상 같고, `iforest_v1`은 train에서도 0건 (정상 변동이 고장보다 큼)
     - [x] 딥러닝 (PyTorch CUDA, `bench/deep.py`): `lstm_v1`은 `nbm_v3`와 거의 같고(`test_long` 개체 307 오탐 4건), `ae_v1`은 고장을 재구성으로 흡수해 `test` 45/72
-  - [x] RUL: 전통 머신러닝(부스팅, 랜덤포레스트)과 딥러닝(LSTM, 1D-CNN)을 자체 모델·`mean` 기준선과 비교 (`bench/rul.py`, `train_rul.py --kind`. 켜짐 조건은 `rul_v4`와 같고 RUL 값만 지도 학습). 결론: 실물에는 자체 모델(`rul_v4`, 지금은 쿨러를 뺀 `rul_v5`)을 계속 쓴다. `test`에서는 비슷하지만 `test_long`에서 넷 다 0% (열화 기간을 외움)
+  - [x] RUL: 전통 머신러닝(부스팅, 랜덤포레스트)과 딥러닝(LSTM, 1D-CNN)을 열화 추세 extrapolation·`mean` 기준선과 비교 (`bench/rul.py`, `train_rul.py --kind`. 켜짐 조건은 `rul_v4`와 같고 RUL 값만 지도 학습). 결론: 실물에는 열화 추세 extrapolation(`rul_v4`, 지금은 쿨러를 뺀 `rul_v5`)을 계속 쓴다. `test`에서는 비슷하지만 `test_long`에서 넷 다 0% (열화 기간을 외움)
   - [x] 평가 조건: 처음 보는 개체(`test`), 진행 곡선을 바꾼 데이터(`test_curves`), 열화 기간을 바꾼 데이터(`test_long`. 시뮬레이터의 열화 속도를 외우는지 확인. 실물은 몇 주~몇 달이다). 모든 비교 모델을 네 구분에서 채점했다 (`docs/compare.md`)
   - [x] 7단계 마무리 (이 프로젝트의 마지막 단계, 위 "현실적인 범위")
     - [x] 기본 모델 확정: `models/nbm_v3.json`, `models/rul_v5.json` (`config/pdm.yaml`)
@@ -107,7 +107,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - [ ] 8단계 (미래 작업): 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험). 순서는 `docs/summary.md`
   - 현실상 지금은 진행하기 어렵다 (2026-12-18). 아트라스콥코 협조(SMART2SCADA 설치와 매핑 문서, 보유 Elektronikon 지원 여부 확인)나 실물 접근이 생기면 시작한다
   - 그전까지는 이 단계에 대비한 일만 한다: 3단계 "가상 실물 재보정 시험"(실물 재보정 절차의 사전 검증)과 7단계의 평가 조건
-  - [ ] 토출량(FAD)이 유량계 실측인지 회전수로 계산한 값인지 확인. 계산값이면 에어 필터 막힘을 정상 거동 모델로 잡을 수 없다
+  - [ ] 토출량(FAD)이 유량계 실측인지 회전수로 계산한 값인지 확인. 계산값이면 에어 필터 막힘을 이상탐지 모델로 잡을 수 없다
   - [ ] 진동 신호 유무 확인. 없으면 베어링 열화용 4-20 mA 센서 추가 검토
   - [ ] 주위·흡입 온도 신호 유무 확인. 있으면 이상탐지 모델 입력에 추가 (쿨러 오염 탐지 개선)하고, 쿨러 잔여 수명 예측을 다시 검토
   - [ ] 실물 정상 데이터로 이상탐지 모델 계수를 다시 맞추고 정상 잔차 크기를 다시 확인 (시뮬레이터 성능은 상한에 가깝다). 방법과 기간: `uv run python -m pdm.recalibrate`로 정상 운전 7일(주말 포함), `linear` (3단계 "가상 실물 재보정 시험"). 그전까지는 공통 모델로 감시하되, 값이 다른 기계면 정상일 때도 알람이 켜질 수 있다
@@ -189,8 +189,8 @@ AtlasCopcoSim/
   simulator/       # scenario.py, physics.py, controller.py, faults.py, variation.py, machine.py, labels.py, modbus_server.py, main.py
   pdm/             # collector.py, storage.py, detector.py, recalibrate.py(실물 재보정 명령), diagnosis.py, analytics.py, history.py, commander.py, fault_test.py, dashboard.py, ui.py, style.css
     views/         # 대시보드 화면별 코드
-    anomaly/       # 이상탐지 모델 (features.py 구간 평균, model.py 정상 거동 모델)
-    rul/           # RUL 모델 (model.py 건강 지표, 추세 맞춤, 외삽)
+    anomaly/       # 이상탐지 모델 (features.py 구간 평균, model.py 정상 거동 모델링(NBM)의 다항 회귀 모델)
+    rul/           # RUL 모델 (model.py 건강 지표, 추세 맞춤, extrapolation)
   datagen/         # 학습 데이터 일괄 생성 (generate.py, batch.py). Modbus 원칙의 예외
   bench/           # 7단계 비교 모델. 이상탐지 (anomaly.py: 비교 틀, 부스팅 회귀, Isolation Forest / deep.py: 오토인코더, LSTM),
                    # RUL (rul.py: 랜덤포레스트, 부스팅, LSTM, 1D-CNN / nets.py: 신경망). 측정값만 읽고 알람·예측 형식으로 낸다
@@ -203,6 +203,10 @@ AtlasCopcoSim/
 ```
 
 ## 용어
+- NBM: Normal Behavior Modeling, 정상 거동 모델링. 운전점으로 정상값을 예측하고 실측과의 차이(잔차)로 이상을 찾는 **방법론**이다. 그 안에서 정상값을 예측하는 **모델**은 다항 회귀(Polynomial Regression), 부스팅(`gbr`), LSTM(`lstm`) 등으로 바꿀 수 있다
+- `nbm_v3`: NBM 방법론에 다항 회귀 모델(최소제곱법, 전통 머신러닝)을 쓴 이상탐지 모델의 파일 이름. 코드의 `nbm`, `NormalBehaviorModel`도 이것을 가리킨다
+- extrapolation: 지금까지의 데이터가 보이는 추세를 데이터가 없는 바깥(미래)까지 이어 값을 추정하는 것
+- 열화 추세 extrapolation: RUL 모델 `rul`의 방법론. 건강 지표(잔차)의 추세에 거듭제곱 곡선(Power-law Curve)을 맞추고 고장 기준선까지 이어 잔여 수명을 구한다 (통계적 열화 모델)
 - FAD: Free Air Delivery, 토출 공기량
 - VSD: Variable Speed Drive, 가변속 구동
 - RUL: Remaining Useful Life, 잔여 수명
