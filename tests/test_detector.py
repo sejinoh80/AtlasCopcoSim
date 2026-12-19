@@ -141,9 +141,12 @@ def test_missing_signal_and_empty_db(tmp_path, model_file):
 # --- RUL -------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scale", [1, 60])
-def test_rul_incremental_equals_batch(tmp_path, scale):
-    """탐지기가 조금씩 계산한 RUL이 RUL 모델로 한 번에 계산한 것(scoring.predict_rul 경로)과 같다."""
+@pytest.mark.parametrize("scale, offset_s, first", [(1, 0, 0), (60, 0, 0), (1, 90, 1), (60, 90, 1), (60, 90, 5)])
+def test_rul_incremental_equals_batch(tmp_path, scale, offset_s, first):
+    """탐지기가 조금씩 계산한 RUL이 RUL 모델로 한 번에 계산한 것(scoring.predict_rul 경로)과 같다.
+
+    first: 실시간 실행처럼 샘플 몇 개만 쌓여 첫 구간이 아직 안 끝났을 때 탐지기가 처음 도는 경우. 기록은 구간 중간에 시작한다.
+    """
     from pdm.rul.model import RulModel
     from tests.test_rul import frame as wear_frame, nbm, rul_cfg
 
@@ -153,12 +156,14 @@ def test_rul_incremental_equals_batch(tmp_path, scale):
     c = wear_frame(40, wear_from_h=15)
     c.loc[(c.ts >= 25 * 3600) & (c.ts < 28 * 3600), "state"] = 4  # 3시간 슬립: 운전 시간·가동률이 달력 시간과 달라진다
     c = c.iloc[::scale].reset_index(drop=True)
-    c["ts"] += T0 * scale  # 컴프레서 시간
+    c["ts"] += T0 * scale + offset_s  # 컴프레서 시간
     signals = [s for s in c.columns if s != "ts"]
     db = tmp_path / "m.sqlite"
     storage = Storage(db, signals, scale)
     detector = None
-    for idx in np.array_split(np.arange(len(c)), 23):
+    for idx in [np.arange(first), *np.array_split(np.arange(first, len(c)), 23)]:
+        if not len(idx):
+            continue
         part = c.iloc[idx]
         storage.write_many([(row.ts / scale, {s: getattr(row, s) for s in signals}) for row in part.itertuples()])
         detector = detector or Detector(db, anomaly_file, scale, rul_file)
@@ -184,6 +189,35 @@ def test_rul_incremental_equals_batch(tmp_path, scale):
         assert shown["rul_h"] == pytest.approx(max(got["rul_h"].iloc[-1] - 1, 0))
     storage.close()
     detector.close()
+
+
+def test_rul_restarts_when_start_time_is_missing(tmp_path):
+    """시작 시각 없이 처리된 DB(이전 탐지기의 버그)는 탐지기를 다시 켜면 처음부터 다시 계산한다."""
+    from pdm.rul.model import RulModel
+    from tests.test_rul import frame as wear_frame, nbm, rul_cfg
+
+    anomaly_file, rul_file = tmp_path / "a.json", tmp_path / "r.json"
+    nbm().save(anomaly_file)
+    RulModel(rul_cfg(), nbm()).save(rul_file)
+    c = wear_frame(40, wear_from_h=15).iloc[::60]
+    signals = [s for s in c.columns if s != "ts"]
+    db = tmp_path / "m.sqlite"
+    with_rows = Storage(db, signals, 60)
+    with_rows.write_many([((row.ts + T0) / 60, {s: getattr(row, s) for s in signals}) for row in c.itertuples()])
+    detector = Detector(db, anomaly_file, 60, rul_file)
+    detector.step()
+    good = read_results(db).estimates
+    with detector._db:
+        detector._db.execute("DELETE FROM anomaly_state WHERE name = 'rul_start_ts'")
+        for table in ("rul_clock", "rul_health", "rul_estimates"):
+            detector._db.execute(f"DELETE FROM {table}")
+    detector.close()
+    again = Detector(db, anomaly_file, 60, rul_file)
+    again.step()
+    assert not good.empty
+    pd.testing.assert_frame_equal(read_results(db).estimates, good)
+    with_rows.close()
+    again.close()
 
 
 def test_rul_off_when_models_differ(tmp_path, model_file):

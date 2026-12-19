@@ -93,7 +93,9 @@ class Detector:
         }
         with self._db:
             self._db.execute("CREATE TABLE IF NOT EXISTS anomaly_state (name TEXT PRIMARY KEY, value TEXT)")
-            if any(self._state(k) != v for k, v in identity.items()):
+            # 기록 시작 시각 없이 처리된 DB(이전 버그)는 RUL을 계산할 수 없어 처음부터 다시 한다
+            no_start = self.rul and self._state("processed_until") is not None and self._state("rul_start_ts") is None
+            if no_start or any(self._state(k) != v for k, v in identity.items()):
                 for table in RESULT_TABLES:
                     self._db.execute(f"DROP TABLE IF EXISTS {table}")
                 self._db.execute("DELETE FROM anomaly_state")
@@ -153,6 +155,8 @@ class Detector:
         # 부하 운전이 이어진 시간을 알려면 앞쪽 측정값이 조금 더 필요하다
         since = 0.0 if math.isinf(done) else (done - cfg["steady_s"] - window_s) / self.scale
         df = read_since(self.path, since, boundary / self.scale, ("ts", "state", *self.columns))
+        if df.empty and math.isinf(done):
+            return 0  # 첫 측정값이 든 구간이 아직 안 끝났다. 여기서 처리한 것으로 남기면 기록 시작 시각을 놓친다
         df["ts"] = df["ts"] * self.scale
         win = self.model.windows(df)
         win = win[(win.index > done) & (win.index <= boundary)]

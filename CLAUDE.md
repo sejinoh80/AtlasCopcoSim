@@ -44,7 +44,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
 - 출처: SMART2SCADA 데이터시트 2935 0222 20 (2021-11)
 
 ## 진행 상황
-현재 목표는 7단계 완료다. 3단계의 "(미래 작업)" 항목과 8단계는 아트라스콥코 협조나 실물 접근이 생길 때 한다 (위 "현실적인 범위").
+7단계까지 마쳤다 (2026-12-19). 최종 성능, 한계, 8단계를 시작할 때의 순서는 `docs/summary.md`에 있다. 3단계의 "(미래 작업)" 항목과 8단계는 아트라스콥코 협조나 실물 접근이 생길 때 한다 (위 "현실적인 범위").
 - [x] 1단계: 정상 운전 골격 (시뮬레이터, 수집기, 저장, 대시보드, ON/OFF 제어)
 - [x] 2단계: 고장 주입
   - [x] 고장 주입기와 정답 라벨 로그 (`--faults`, `config/faults.yaml`, `data/labels/`)
@@ -78,7 +78,7 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 채점 프로그램 (조기 탐지 시간, 오탐률). `scoring/`, 기준선 `controller`·`none`·`always`, 정답 라벨에 `trip` 이벤트
   - [x] 이상탐지 모델 1차 (`pdm/anomaly/`, `config/anomaly.yaml`, `data/models/`). 전체 공통 모델로 한다: 학습용 개체로 하나를 학습해 처음 보는 기계에 그대로 쓴다 (학습과 모델 비교에는 개체별 시운전 정상 데이터를 쓰지 않음. 실물에서는 7일 뒤 기계별로 재보정한다, 7단계)
   - [x] 대시보드에 탐지 결과·알람 표시 (탐지기 `pdm/detector.py`가 같은 DB의 `anomaly_*` 표에 쓰고 대시보드는 읽기만 한다. 진단 화면, 홈 알림, 고장 시험 화면)
-- [ ] 6단계: RUL 모델과 평가. 자체 모델(이상탐지 잔차의 추세를 고장 기준선까지 외삽)로 한다. 이유와 계획은 `docs/rul.md`. 아래 항목은 모두 했고, 2차 개선 여부만 남았다
+- [x] 6단계: RUL 모델과 평가. 자체 모델(이상탐지 잔차의 추세를 고장 기준선까지 외삽)로 한다. 이유와 결과는 `docs/rul.md`
   - [x] 채점 프로그램 (시점별 오차, 늦은 예측, 예측 지평, 정상 구간 추정). `scoring/score_rul.py`, 예측 형식 `scoring/predictions.py`, 기준선 `mean`·`none`
   - [x] 자체 모델 1차 (`pdm/rul/`, `config/rul.yaml`, `data/models/rul_v1.json`). 건강 지표는 기계별 0점 보정(기록 처음 12시간)을 한다. 기준선은 설정값이 없으면 학습용 개체에서 정한다(시뮬레이터 임시값)
   - [x] 고장 시점 정의 검토: "신호가 한계에 닿은 때"는 실물에 더 가깝다. 단, 정답은 참값으로 정하고 쿨러는 출구 온도 경고로 정의한다. 기존 데이터로는 필터 고장만 크게 좋아지고 S자 곡선은 그대로다 (`docs/rul.md` 6-5)
@@ -86,25 +86,25 @@ Modbus TCP로 연결된 예지보전(PdM) 시스템을 개발·검증한다.
   - [x] 진행 곡선을 바꾼 데이터로 강건성 시험 (`faults.yaml`의 `curve`: S자·두 속도, `config/batch_curves.yaml` → `v0_curves`). S자는 모두 일찍, 꺾이기 전 두 속도는 크게 늦게 예측한다. 결과와 2차 모델 후보는 `docs/rul.md`
   - [x] 탐지기·대시보드 연결 (탐지기가 같은 구간 평균으로 계산해 `rul_*` 표에 쓴다. 진단·홈·정비·고장 시험 화면. 기본 모델 `models/rul_v2.json`(지금은 `rul_v5`), RUL 모델 속 이상탐지 모델이 `anomaly_model`과 같아야 켜진다)
   - [x] 쿨러는 탐지만 하고 잔여 수명은 내지 않는다 (2026-12-19 확정. `config/rul.yaml`의 `no_estimate`, `rul_v5`). 고장 시점이 날씨·부하에 달려 있는데 주위 온도와 쿨러 입출구 신호가 없어 0~22%만 맞혔고 대부분 늦게 예측했다. 쿨러 고장 주입과 이상탐지는 그대로 둔다. 선행 사례와 결과는 `docs/rul.md`의 "쿨러 제외"
-  - [ ] 2차 개선 여부를 7단계 RUL 비교 결과로 정한다. 후보는 `mean`을 사전 정보로 섞기, 최근 구간 가중 (`docs/rul.md` 6-3). 고칠 문제는 곡선 모양(`test_curves` 2~13%), 늦은 예측(절반 안팎). 비교 모델이 풀면 하지 않고, 아무것도 못 풀면 "한계"로 남긴다. 어느 쪽이든 결론을 적고 이 단계를 닫는다
-- [ ] 7단계: 모델 비교 (전통 머신러닝, 딥러닝). 5·6단계의 자체 모델과 같은 데이터셋(v1)·같은 채점 프로그램으로 비교해 실물에 쓸 모델을 정한다
+  - [x] 2차 개선은 하지 않고 한계로 남긴다 (2026-12-19 확정). 곡선 모양(`test_curves` 쿨러 제외 3~16%)은 비교 모델도 풀지 못했고, `mean` 섞기는 열화 기간을 외워 실물에 쓸 수 없다. 최근 구간 가중은 시험하지 않았다. 늦은 예측(절반 안팎)은 예측 구간의 이른 쪽으로 정비 날짜를 잡는 운영 규칙으로 다룬다. 이유는 `docs/rul.md`의 "2차 개선을 하지 않은 이유"
+- [x] 7단계: 모델 비교 (전통 머신러닝, 딥러닝). 5·6단계의 자체 모델과 같은 데이터셋(v1)·같은 채점 프로그램으로 비교해 실물에 쓸 모델을 정한다
   - 정식 데이터셋 v1(`docs/dataset.md`) 생성 뒤에 한다. 자체 모델(`nbm`, `rul`)도 v1 `train`으로 다시 학습해 비교한다. 비교 모델도 알람(`scoring/alarms.py`)·RUL 예측(`scoring/predictions.py`) 형식으로만 내고 정답을 읽지 않는다
   - 새 의존성(scikit-learn, PyTorch 등)은 이 단계에서 `uv add`로 더한다. PyTorch는 CUDA 빌드(`pyproject.toml`의 `pytorch-cu132` 저장소)
   - [x] 자체 모델 v1 재학습·채점 (`nbm_v3`, `rul_v3`, `data/scores/v1/`). 결과는 `docs/anomaly.md`·`docs/rul.md`의 "v1 재학습"
   - [x] 정상인 기계에 RUL이 켜지는 문제 수정: 켜는 점수도 0점 보정 (`config/rul.yaml`의 `activate_zero`, `rul_v4`). 정상 구간 추정 13.4% → 0% (`docs/rul.md`)
-  - [x] 기본 모델을 `models/nbm_v3.json`·`models/rul_v4.json`(지금은 쿨러를 뺀 `rul_v5`)으로 교체 (`config/pdm.yaml`. 7단계 비교 결과에 따라 다시 바꾼다)
+  - [x] 기본 모델을 `models/nbm_v3.json`·`models/rul_v4.json`(지금은 쿨러를 뺀 `rul_v5`)으로 교체 (`config/pdm.yaml`)
   - [x] 이상탐지: 전통 머신러닝(Isolation Forest, 부스팅 회귀 정상 거동 모델)과 딥러닝(오토인코더, LSTM)을 `nbm`과 비교. 결과는 `docs/compare.md`. 결론: 실물에는 `nbm`을 계속 쓴다 (`gbr`·`lstm`은 같은 수준, `iforest`·`ae`는 크게 뒤짐). 남은 오차는 개체 간 차이(개체 209, 307)와 공장 기온
     - [x] 비교 틀(`bench/anomaly.py`, `config/bench.yaml`, `train_anomaly.py --kind`)과 전통 머신러닝: `gbr_v1`은 `nbm_v3`와 사실상 같고, `iforest_v1`은 train에서도 0건 (정상 변동이 고장보다 큼)
     - [x] 딥러닝 (PyTorch CUDA, `bench/deep.py`): `lstm_v1`은 `nbm_v3`와 거의 같고(`test_long` 개체 307 오탐 4건), `ae_v1`은 고장을 재구성으로 흡수해 `test` 45/72
   - [x] RUL: 전통 머신러닝(부스팅, 랜덤포레스트)과 딥러닝(LSTM, 1D-CNN)을 자체 모델·`mean` 기준선과 비교 (`bench/rul.py`, `train_rul.py --kind`. 켜짐 조건은 `rul_v4`와 같고 RUL 값만 지도 학습). 결론: 실물에는 자체 모델(`rul_v4`, 지금은 쿨러를 뺀 `rul_v5`)을 계속 쓴다. `test`에서는 비슷하지만 `test_long`에서 넷 다 0% (열화 기간을 외움)
   - [x] 평가 조건: 처음 보는 개체(`test`), 진행 곡선을 바꾼 데이터(`test_curves`), 열화 기간을 바꾼 데이터(`test_long`. 시뮬레이터의 열화 속도를 외우는지 확인. 실물은 몇 주~몇 달이다). 모든 비교 모델을 네 구분에서 채점했다 (`docs/compare.md`)
-  - [ ] 7단계 마무리 (이 프로젝트의 마지막 단계, 위 "현실적인 범위")
-    - [ ] 기본 모델 확정: `config/pdm.yaml`의 `anomaly_model`·`rul_model`과 그 주석("7단계 비교 결과에 따라 다시 바꾼다")을 확정 문구로 바꾼다
+  - [x] 7단계 마무리 (이 프로젝트의 마지막 단계, 위 "현실적인 범위")
+    - [x] 기본 모델 확정: `models/nbm_v3.json`, `models/rul_v5.json` (`config/pdm.yaml`)
     - [x] 이상탐지에도 기계별 보정을 쓴다 (2026-12-19 확정): 연결 직후에는 공통 모델(`nbm_v3`)로 시작하고, 정상 운전 7일(주말 포함)이 모이면 `linear`로 재보정한 모델로 바꾼다. 근거는 3단계 가상 실물 재보정 시험: 값이 다른 기계는 재보정 없이 쓸 수 없고, v1 대조에서는 개체 209의 오탐이 없어지고(10 → 0건) RUL도 좋아진다(`test` λ 0.7~0.9가 13~21%p). 대신 선행 시간 중앙값이 준다(`test` 39.6 → 35.8 h, `test_long` 213.6 → 173.7 h). 시뮬레이터의 기본 모델은 공통 모델 그대로다
     - [x] `docs/compare.md`에 RUL 절과 전체 결론을 넣는다
-    - [ ] 대시보드 스크린샷(`docs/screenshots/`)을 최종 모델로 다시 찍는다. 지금 것은 RUL을 대시보드에 넣기 전에 찍어 RUL 표시가 없다
-    - [ ] 프로젝트 마무리 정리: 최종 성능 요약, 한계, 나중에 8단계를 다시 시작할 때의 순서 (CLAUDE.md 또는 README)
-- [ ] 8단계 (미래 작업): 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험)
+    - [x] 대시보드 스크린샷(`docs/screenshots/`)을 최종 모델로 다시 찍었다. 이때 실시간 실행에서 잔여 수명이 나오지 않던 탐지기 버그(기록 시작 시각을 놓침)를 찾아 고쳤다 (`docs/rul.md` 6-4)
+    - [x] 프로젝트 마무리 정리: 최종 성능 요약, 한계, 8단계를 시작할 때의 순서 (`docs/summary.md`)
+- [ ] 8단계 (미래 작업): 실물 GA 연결 (실제 레지스터 맵, 정비 주기·단가 등 임시값 교체, 연결 시험). 순서는 `docs/summary.md`
   - 현실상 지금은 진행하기 어렵다 (2026-12-18). 아트라스콥코 협조(SMART2SCADA 설치와 매핑 문서, 보유 Elektronikon 지원 여부 확인)나 실물 접근이 생기면 시작한다
   - 그전까지는 이 단계에 대비한 일만 한다: 3단계 "가상 실물 재보정 시험"(실물 재보정 절차의 사전 검증)과 7단계의 평가 조건
   - [ ] 토출량(FAD)이 유량계 실측인지 회전수로 계산한 값인지 확인. 계산값이면 에어 필터 막힘을 정상 거동 모델로 잡을 수 없다
@@ -198,7 +198,7 @@ AtlasCopcoSim/
                    # RUL 채점·학습·적용 (predictions.py, score_rul.py, baseline_rul.py, train_rul.py, predict_rul.py), 재보정 시험 (recalib_test.py). 정답을 읽는 유일한 곳. 모델은 alarms.py·predictions.py만 쓴다
   models/          # 기본 이상탐지·RUL 모델 (nbm_v3.json, rul_v5.json. 7단계 비교에 쓴 rul_v4.json, 이전 nbm_v2.json과 짝 rul_v1·rul_v2.json. git에 포함. config/pdm.yaml의 anomaly_model, rul_model)
   tests/
-  docs/            # 상세 문서(dashboard, architecture, faults, anomaly, rul, dataset, compare .md)와 그림(architecture.svg, screenshots/). README에는 소개·설치·실행만 둔다
+  docs/            # 상세 문서(summary, dashboard, architecture, faults, anomaly, rul, dataset, compare .md)와 그림(architecture.svg, screenshots/). README에는 소개·설치·실행만 둔다
   data/            # 실행 중 생성, git 제외. runs/(실행별 측정 DB), labels/(정답 라벨 CSV와 실행 조건 JSON), batches/(학습 데이터), models/(학습한 이상탐지·RUL 모델), detections/(모델 알람), predictions/(RUL 예측), scores/(채점 결과)
 ```
 
