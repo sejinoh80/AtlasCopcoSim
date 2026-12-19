@@ -3,6 +3,7 @@
 단계: 판정 준비 중(아직 구간이 없음) → 정상 → 관찰(점수가 알람 해제 기준 이상, 알람은 아님) → 이상 징후(알람).
 점수는 평활한 잔차를 기준값으로 나눈 값이며, 1을 30분 넘게 넘으면 알람이 켜진다 (config/anomaly.yaml).
 잔여 수명(RUL)은 관찰 단계(점수 0.7)부터 건강 지표의 추세로 추정한다 (config/rul.yaml, docs/rul.md).
+쿨러처럼 no_estimate에 적은 고장은 탐지만 하고, 잔여 수명 자리에 예측하지 않는다고 적는다.
 """
 
 from dataclasses import dataclass
@@ -174,6 +175,25 @@ def rul_status(results: Results | None, regmap: RegisterMap, now: float) -> RulS
     return RulStatus(e["fault"], FAULTS.get(e["fault"], e["fault"]), target, e["rul_h"], e["lo_h"], e["hi_h"], due, e)
 
 
+NO_ESTIMATE_TEXT = "잔여 수명은 예측하지 않음"
+
+
+def no_estimate(results: Results | None) -> list[str]:
+    """탐지만 하고 잔여 수명은 예측하지 않는 고장 (config/rul.yaml의 no_estimate. 이 항목이 없는 이전 모델은 빈 목록)."""
+    if results is None or not results.rul_model_name:
+        return []
+    return results.rul_cfg.get("no_estimate", [])
+
+
+def rul_text(results: Results | None, f: FaultStatus, rul: RulStatus | None) -> str:
+    """고장 하나의 잔여 수명 문구. 추정 중이면 남은 시간, 이상이 보이는데 예측하지 않는 고장이면 그 사실, 아니면 빈 문자열."""
+    if rul and rul.fault == f.fault:
+        return f"잔여 수명 약 {hours_text(rul.rul_h)}"
+    if f.level in ("alarm", "watch") and f.fault in no_estimate(results):
+        return NO_ESTIMATE_TEXT
+    return ""
+
+
 def hours_text(h: float) -> str:
     """잔여 수명 표시: 10시간 미만은 소수 한 자리, 이틀 넘으면 일도 함께."""
     if h <= 0:
@@ -194,8 +214,8 @@ def notices(results: Results | None, regmap: RegisterMap, now: float) -> list[tu
         t = f.main
         hours = compressor_hours(results, t.alarm_start, now)
         text = f"{t.label} 정상 예상 대비 {t.diff}, {hours:,.1f}시간째"
-        if rul and rul.fault == f.fault:
-            text += f". 잔여 수명 약 {hours_text(rul.rul_h)}"
+        if left := rul_text(results, f, rul):
+            text += f". {left}"
         out.append(("bad", f"이상 징후: {f.name} 의심", text))
     if rul and not any(rul.name in title for _, title, _ in out):
         out.append((

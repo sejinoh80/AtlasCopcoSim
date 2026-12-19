@@ -57,7 +57,7 @@ GA 75 VSD+ (Elektronikon) ──> SMART2NET+ ──이더넷, Modbus TCP──> 
 | `batch_pseudo_real.yaml` | 가상 실물: 기준값을 학습 범위 밖으로 옮긴 기계(`shift`). 재보정 시험용 ([결과](anomaly.md)) |
 | `batch_v1_normal.yaml` | v1 시험 개체의 4주 정상 운전. 재보정 시험의 v1 대조용 |
 | `anomaly.yaml` | 이상탐지 모델: 구간 길이, 판정 대상(신호·방향·고장 종류·평활 시간), 기준값 규칙 |
-| `rul.yaml` | RUL 모델: 0점 보정 구간, 추정 시작 점수, 추세 후보, 예측 구간, 대상별 건강 지표와 고장 기준선 |
+| `rul.yaml` | RUL 모델: 0점 보정 구간, 추정 시작 점수, 추세 후보, 예측 구간, 대상별 건강 지표와 고장 기준선, 잔여 수명을 예측하지 않는 고장(`no_estimate`) |
 | `bench.yaml` | 7단계 비교 모델(전통 머신러닝, 딥러닝)의 모델별 설정. 공통 규칙은 `anomaly.yaml`을 그대로 쓴다 ([모델 비교](compare.md)) |
 
 ## 구조

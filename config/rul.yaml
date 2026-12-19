@@ -21,6 +21,11 @@ trend:
 # 예측 구간 (기본 80%): 기준선을 ±threshold_spread만큼, 기울기를 ±z × 표준오차만큼 움직였을 때의 RUL
 interval: {z: 1.28, threshold_spread: 0.25}
 
+# 탐지만 하고 잔여 수명은 예측하지 않는 고장. 화면에 "예측하지 않음"으로 보이고, 채점은 이 고장만 있는 실행을 뺀 묶음을 함께 낸다.
+# 쿨러: 고장 시점(출구 온도 경고)이 날씨와 부하에 달려 있는데 주위 온도와 쿨러 입출구 신호가 없어 rul_v4까지 0~22%만 맞혔고,
+# 대부분 실제보다 늦게 예측했다. 주위 온도 신호가 생기면 다시 검토한다 (docs/rul.md "쿨러 제외").
+no_estimate: [cooler]
+
 # 대상별 건강 지표. anomaly: 이상탐지 모델의 판정 대상 이름 (잔차와 방향을 그대로 쓴다)
 #   hi: absolute  방향 × (실측 - 예상)
 #       relative  방향 × (실측 - 예상) / 예상            (운전점에 비례하는 영향)
@@ -31,10 +36,8 @@ interval: {z: 1.28, threshold_spread: 0.25}
 #
 # 기준선은 고장의 한계(config/faults.yaml의 effects, 영향 크기 1배의 100%)를 건강 지표 단위로 옮긴 값이다 (시뮬레이터 임시값).
 # 정답의 한계와 같은 곳에서 나온 값이라, 실물에서 생길 옮겨 적기 오차는 민감도 시험(predict_rul --threshold-scale)으로 따로 잰다.
-# 쿨러는 실물에서 오염 정도의 한계가 아니라 출구 온도 경고(110 °C)가 고장 시점이라, 경고가 난 때의 값을 학습한다 (docs/rul.md 6-5).
 targets:
   fad:          {anomaly: fad,          fault: air_filter, hi: relative, threshold: 0.12}   # 토출량 감소율 (intake_loss)
   oil_pressure: {anomaly: oil_pressure, fault: oil_filter, hi: absolute, threshold: 1.5}    # 오일 압력 강하 [bar] (oil_dp_bar)
   vibration:    {anomaly: vibration,    fault: bearing,    hi: speed, ref_speed_rpm: 6450, speed_exponent: 1.5, threshold: 5.0}  # 최대 회전수 환산 진동 증가 [mm/s] (vibration_mm_s)
   temp_gap:     {anomaly: temp_gap,     fault: oil,        hi: relative, threshold: 0.49}   # 출구-오일 온도 차 증가율 (유량 30% 감소 + 마찰 4%의 정상상태 계산)
-  cooler:       {anomaly: oil_temp,     fault: cooler,     hi: absolute, activate_with: [element_temp, oil_temp]}  # 오일 온도 상승 [°C]. 학습

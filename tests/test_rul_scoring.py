@@ -157,6 +157,25 @@ def test_summary_and_report():
     assert "run0002" in text and "| 0.9 |" in text
 
 
+def test_no_estimate_runs_are_left_out_of_target_group():
+    rules = Rules(no_estimate=frozenset({"cooler"}))
+    bearing = dict(scenario="bearing", faults={"bearing"})
+    results = [
+        score_run(truth(), [], rules),  # 쿨러만: 예측 대상에서 뺀다
+        score_run(truth(run_id="run0002", **bearing), [Prediction(20 * H, 60.0)], rules),
+        score_run(truth(run_id="run0003", scenario="mixed", faults={"cooler", "bearing"}), [], rules),  # 다른 고장도 있으면 남긴다
+        score_run(truth(run_id="run0004", scenario="normal", t_start=None, t_fail=None, faults=set()), [], rules),
+    ]
+    runs = [r for r, _ in results]
+    point_rows, run_rows = summarize(runs, [p for _, pts in results for p in pts], rules)
+    assert [r.skipped for r in runs] == [True, False, False, False]
+    rate = {r["group"]: (r["runs"], r["within_rate"]) for r in point_rows if r["lam"] == 0.5}
+    assert rate["예측 대상"] == (2, 0.5) and rate["전체"] == (3, pytest.approx(1 / 3))
+    assert run_rows["예측 대상"]["runs"] == 3 and list(run_rows)[-1] == "전체"
+    text = report(runs, point_rows, run_rows, rules, {"model": "m", "batch": "b", "split": "test", "failure": "limit"})
+    assert "## 시점별 (예측 대상)" in text and "## 시점별 (전체)" in text
+
+
 def test_mean_baseline_predictions():
     table = baseline_rul.fit_mean({"": [10.0, 20.0, 30.0], "cooler": [40.0]})
     assert table[""]["rul_h"] == 20 and table["cooler"] == {"rul_h": 40, "lo_h": 40, "hi_h": 40, "n": 1}

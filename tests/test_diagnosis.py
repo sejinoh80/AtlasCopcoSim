@@ -140,6 +140,24 @@ def test_rul_notices():
         ("warn", "잔여 수명 추정: 에어 필터 막힘", "약 30 h 남음 (구간 20~40 h), 토출량(FAD) 감소 추세")]
 
 
+def test_no_estimate_fault_is_detected_without_rul():
+    """쿨러처럼 no_estimate에 적은 고장은 이상이 보여도 남은 시간 대신 예측하지 않는다고 적는다."""
+    from pdm.diagnosis import NO_ESTIMATE_TEXT, fault_status, no_estimate, rul_text
+
+    hot = results([(900, "oil_temp", 90.0, 70.0, 2.0), (900, "fad", 9.9, 10.0, 0.1)], [(600, math.nan, "cooler", "oil_temp")])
+    r = with_rul(hot, [])
+    assert no_estimate(r) == []  # 이 항목이 없는 이전 모델
+    assert NO_ESTIMATE_TEXT not in notices(r, REGMAP, 900)[0][2]
+    r.state["rul_cfg"] = json.dumps({"no_estimate": ["cooler"]})
+    by = {f.fault: f for f in fault_status(r, REGMAP)}
+    assert rul_text(r, by["cooler"], None) == NO_ESTIMATE_TEXT
+    assert rul_text(r, by["air_filter"], None) == ""  # 정상이면 아무 말도 하지 않는다
+    (kind, title, text), = notices(r, REGMAP, 900)
+    assert kind == "bad" and "쿨러 오염" in title and text.endswith(NO_ESTIMATE_TEXT)
+    r.state["rul_model_name"] = ""  # RUL 모델 없이 탐지만 하면 이 문구도 없다
+    assert no_estimate(r) == []
+
+
 def test_trend_points_end_at_threshold():
     from pdm.diagnosis import health_targets, rul_status
     from pdm.views.diagnosis import _trend_points

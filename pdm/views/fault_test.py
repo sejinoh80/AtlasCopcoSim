@@ -7,7 +7,7 @@ import streamlit as st
 
 from common.fault_panel import FaultPanel
 from pdm.analytics import ALARM, MOTOR_ON
-from pdm.diagnosis import LEVELS, FaultStatus, RulStatus, fault_status, hours_text, rul_status
+from pdm.diagnosis import LEVELS, FaultStatus, fault_status, rul_status, rul_text
 from pdm.fault_test import FaultState, FaultTest
 from pdm.ui import Data, badge
 
@@ -49,20 +49,19 @@ def _pace(panel: FaultPanel, time_scale: float) -> int:
     return pace
 
 
-def _detection(status: FaultStatus | None, rul: RulStatus | None = None) -> str:
+def _detection(status: FaultStatus | None, left: str = "") -> str:
     """같은 고장에 대한 예지보전 판정과 잔여 수명. 주입한 고장과 나란히 보여 준다."""
     if status is None:
         return '<div class="ov-sub">탐지: 결과 없음 (탐지기 미실행)</div>'
     text, style = LEVELS[status.level]
     t = status.main
     score = "" if t is None or t.score is None else f" 점수 {t.score:.2f} ({escape(t.label)} {escape(t.diff)})"
-    left = f" · 잔여 수명 약 {hours_text(rul.rul_h)}" if rul and rul.fault == status.fault else ""
-    return f'<div class="ov-sub">탐지 {badge(text, style)}{score}{escape(left)}</div>'
+    return f'<div class="ov-sub">탐지 {badge(text, style)}{score}{escape(f" · {left}" if left else "")}</div>'
 
 
 def _card(
     name: str, panel: FaultPanel, state: FaultState, test: FaultTest, pace: int, status: FaultStatus | None,
-    rul: RulStatus | None = None,
+    left: str = "",
 ) -> None:
     label = panel.faults[name]
     style = "bad" if state.active else "good"
@@ -72,7 +71,7 @@ def _card(
             f'{badge(f"고장 {state.severity:.0%}" if state.active else "정상", style)}</div>'
             f'<div class="ov-sub ov-fault-sign">{escape(panel.signs.get(name, ""))}</div>'
             f'<div class="ov-bar ov-bar-bad ov-bar-full"><i style="width:{min(state.severity, 1.0):.1%}"></i></div>'
-            + _detection(status, rul)
+            + _detection(status, left)
         )
         on, off = st.columns(2)
         on.button(
@@ -107,7 +106,8 @@ def render(data: Data) -> None:
     cols = st.columns(COLUMNS)
     for i, name in enumerate(panel.faults):
         with cols[i % COLUMNS]:
-            _card(name, panel, states[name], test, pace, detected.get(name), rul)
+            status = detected.get(name)
+            _card(name, panel, states[name], test, pace, status, rul_text(data.anomaly, status, rul) if status else "")
 
     state = int(data.last["state"])
     with cols[len(panel.faults) % COLUMNS], st.container(key="card_fault_reset"):

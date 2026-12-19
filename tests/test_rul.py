@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from common.config import load_yaml
+from common.config import ROOT, load_yaml
 from datagen.batch import load_sources, run_batch
 from pdm.anomaly.model import NormalBehaviorModel, Target, design
 from pdm.rul.model import RulModel, RulTarget, Trend, fit_trend, run_clock
@@ -134,6 +134,17 @@ def test_no_estimate_when_healthy():
     cfg = rul_cfg()
     del cfg["targets"]["oil_pressure"]["threshold"]
     assert RulModel(cfg, nbm()).estimate(frame(40)) == []
+
+
+def test_no_estimate_faults():
+    with pytest.raises(ValueError, match="no_estimate"):
+        RulModel(rul_cfg(no_estimate=["bearing"]), nbm())
+    # 기본 설정과 기본 모델은 쿨러를 탐지만 하고 잔여 수명은 예측하지 않는다
+    assert "cooler" not in {t["fault"] for t in load_yaml("rul.yaml")["targets"].values()}
+    model = RulModel.load(ROOT / load_yaml("pdm.yaml")["rul_model"])
+    assert model.cfg["no_estimate"] == ["cooler"]
+    assert {t.fault for t in model.targets} == {"air_filter", "oil_filter", "bearing", "oil"}
+    assert "cooler" in {t.fault for t in model.anomaly.targets}
 
 
 def offset_frame(hours: float, offset_bar: float = 0.05, **kw) -> pd.DataFrame:

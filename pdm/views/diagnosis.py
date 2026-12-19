@@ -10,7 +10,7 @@ import streamlit as st
 
 from pdm.diagnosis import (
     FAULTS, LEVELS, RANK, FaultStatus, HealthTarget, RulStatus, compressor_hours, fault_status, health_targets,
-    hours_text, rul_status,
+    hours_text, no_estimate, rul_status, rul_text,
 )
 from pdm.ui import BLUE, MUTED, ORANGE, RED, Data, badge, finish, local_time
 
@@ -30,8 +30,8 @@ def _card(f: FaultStatus, now: float, data: Data, rul: RulStatus | None) -> None
         sub = f"{t.label} {t.diff}"
         if t.alarm_start is not None:
             sub += f" · {compressor_hours(data.anomaly, t.alarm_start, now):,.1f}시간째"
-    if rul and rul.fault == f.fault:
-        sub += f" · 잔여 수명 약 {hours_text(rul.rul_h)}"
+    if left := rul_text(data.anomaly, f, rul):
+        sub += f" · {left}"
     score = 0.0 if t is None or t.score is None else max(t.score, 0.0)
     bar = "bad" if f.level == "alarm" else ("warn" if f.level == "watch" else "")
     with st.container(key=f"card_diag_{f.fault}"):
@@ -99,6 +99,9 @@ def _rul_section(data: Data, now: float) -> None:
         c2.metric("예측 구간", f"{status.lo_h:,.0f} ~ {status.hi_h:,.0f} h")
         c3.metric("예상 시점", f"{datetime.fromtimestamp(status.due_ts):%m/%d %H:%M}")
         c4.metric("고장", status.name)
+    if skipped := no_estimate(results):
+        names = ", ".join(FAULTS.get(f, f) for f in skipped)
+        st.caption(f"{names}: 탐지만 하고 잔여 수명은 예측하지 않습니다. 주위 온도 신호가 없어 믿을 만한 값을 낼 수 없습니다.")
     targets = health_targets(results, data.regmap)
     shown = [n for n in targets if n in set(results.health["target"])]
     if not shown:

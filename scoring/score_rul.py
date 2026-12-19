@@ -15,16 +15,18 @@ RUL 모델의 예측(data/predictions/<데이터셋>/<모델>/)을 정답(manife
 - 고장 시점이 없는 고장 실행(열화가 한계 아래에서 멈췄거나 실행이 먼저 끝남)은 시점별 RUL 지표에서 빼고 따로 잰다.
   틀린 추정: 고장 시작 ~ 실행 끝 중, 이어지고 있는 예측의 고장 예상 시각(예측 시각 + rul_h)이 실행 끝보다 이른 시간.
   그때까지 고장이 나지 않았으므로 틀린 것이 확실하다. 실행 끝 뒤를 가리킨 예측은 맞는지 알 수 없어 세지 않는다.
+- 예측 대상: 잔여 수명을 예측하지 않기로 한 고장(config/rul.yaml의 no_estimate)만 있는 실행을 뺀 묶음. 모델마다 같은
+  기준으로 '전체'와 나란히 낸다. 뺀 실행도 '전체'와 시나리오별에는 예측 없음(실패)으로 남는다.
 """
 
 import argparse
 import csv
 import math
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from statistics import median
 
-from common.config import ROOT
+from common.config import ROOT, load_yaml
 from scoring.predictions import Prediction, Timeline, read_predictions
 from scoring.score import BATCH_DIR, FAILURE_TEXT, SCORE_DIR, _cell, _fmt, out_name
 from scoring.truth import RULES, RunTruth, batch_rule, read_batch
@@ -33,6 +35,7 @@ PREDICTION_DIR = ROOT / "data" / "predictions"
 LAMBDAS = (0.5, 0.7, 0.8, 0.9)
 ALPHA = 0.3
 FLOOR_H = 1.0
+TARGET_GROUP = "예측 대상"
 
 
 @dataclass
@@ -40,6 +43,7 @@ class Rules:
     alpha: float = ALPHA
     floor_h: float = FLOOR_H
     lambdas: tuple[float, ...] = LAMBDAS
+    no_estimate: frozenset[str] = field(default_factory=frozenset)  # 잔여 수명을 예측하지 않기로 한 고장
 
     def ok(self, pred: Prediction | None, true_h: float) -> bool:
         return pred is not None and abs(pred.rul_h - true_h) <= max(self.alpha * true_h, self.floor_h)
@@ -81,6 +85,7 @@ class RunScore:
     nofail_h: float | None = None
     nofail_estimate_h: float | None = None
     nofail_wrong_h: float | None = None
+    skipped: bool = False  # 예측하지 않기로 한 고장만 있는 실행
 
 
 def true_rul(truth: RunTruth, t: float) -> float:
@@ -144,6 +149,7 @@ def score_run(truth: RunTruth, preds: list[Prediction], rules: Rules) -> tuple[R
         truth.run_id, truth.split, truth.unit, truth.scenario, truth.fail_reason,
         normal_h=(truth.normal_end - truth.run_start) / 3600,
         normal_estimate_h=timeline.active_h(truth.run_start, truth.normal_end),
+        skipped=bool(truth.faults) and truth.faults <= rules.no_estimate,
     )
     if truth.t_start is None:
         return run, []
@@ -230,12 +236,18 @@ def score_batch(truths: list[RunTruth], pred_dir: Path, rules: Rules) -> tuple[l
 
 
 def summarize(runs: list[RunScore], points: list[PointScore], rules: Rules) -> tuple[list[dict], dict[str, dict]]:
-    """(시나리오·λ별 요약, 시나리오별 실행 요약). 마지막 묶음은 '전체'다."""
-    groups = list(dict.fromkeys(r.scenario for r in runs))
+    """(시나리오·λ별 요약, 시나리오별 실행 요약). 마지막 묶음은 '전체'다.
+
+    예측하지 않기로 한 고장의 실행이 섞여 있으면 그것을 뺀 '예측 대상' 묶음을 '전체' 앞에 더한다.
+    """
+    members = {g: [r for r in runs if r.scenario == g] for g in dict.fromkeys(r.scenario for r in runs)}
+    if any(r.skipped for r in runs):
+        members[TARGET_GROUP] = [r for r in runs if not r.skipped]
+    members["전체"] = runs
     point_rows, run_rows = [], {}
-    for g in groups + ["전체"]:
-        g_runs = runs if g == "전체" else [r for r in runs if r.scenario == g]
-        g_points = points if g == "전체" else [p for p in points if p.scenario == g]
+    for g, g_runs in members.items():
+        ids = {r.run_id for r in g_runs}
+        g_points = [p for p in points if p.run_id in ids]
         run_rows[g] = summarize_runs(g_runs)
         if g_points:
             point_rows += [summarize_points([p for p in g_points if p.lam == lam], g, lam) for lam in rules.lambdas]
@@ -271,19 +283,24 @@ def report(runs: list[RunScore], point_rows: list[dict], run_rows: dict[str, dic
         f"- 허용 범위: |예측 - 정답| ≤ max({rules.alpha:g} × 정답 RUL, {rules.floor_h:g} h)",
         "- λ: 고장 수명(고장 시작 ~ 고장 시점) 중 지난 비율. 그 시점에 이어지고 있는 예측을 본다",
         "- 허용 범위 안: 예측 없음도 실패로 센다. 늦은 예측: 예측 RUL이 정답보다 긺 (정비를 놓칠 위험)",
-        "",
-        "## 시점별 (전체)",
-        "",
-        "| λ | 예측 있음 | 허용 범위 안 | 평균 절대 오차 | 상대 오차 중앙값 | 오차 중앙값 | 늦은 예측 | 구간 적중 | 고장 종류 정확도 |",
-        "|---|---|---|---|---|---|---|---|---|",
     ]
-    for r in (r for r in point_rows if r["group"] == "전체"):
-        lines.append(
-            f"| {r['lam']:g} | {r['estimated']}/{r['runs']} | {_fmt(r['within_rate'], '.0%')} "
-            f"| {_fmt(r['mae_h'], '.1f', unit=' h')} | {_fmt(r['rel_err_median'], '.0%')} "
-            f"| {_fmt(r['bias_h_median'], '+.1f', unit=' h')} | {_fmt(r['late_rate'], '.0%')} "
-            f"| {_fmt(r['interval_rate'], '.0%')} | {_fmt(r['fault_accuracy'], '.0%')} |"
-        )
+    if TARGET_GROUP in run_rows:
+        lines.append(f"- {TARGET_GROUP}: 잔여 수명을 예측하지 않기로 한 고장({', '.join(sorted(rules.no_estimate))})의 실행을 뺀 묶음")
+    for g in [g for g in (TARGET_GROUP, "전체") if g in run_rows]:
+        lines += [
+            "",
+            f"## 시점별 ({g})",
+            "",
+            "| λ | 예측 있음 | 허용 범위 안 | 평균 절대 오차 | 상대 오차 중앙값 | 오차 중앙값 | 늦은 예측 | 구간 적중 | 고장 종류 정확도 |",
+            "|---|---|---|---|---|---|---|---|---|",
+        ]
+        for r in (r for r in point_rows if r["group"] == g):
+            lines.append(
+                f"| {r['lam']:g} | {r['estimated']}/{r['runs']} | {_fmt(r['within_rate'], '.0%')} "
+                f"| {_fmt(r['mae_h'], '.1f', unit=' h')} | {_fmt(r['rel_err_median'], '.0%')} "
+                f"| {_fmt(r['bias_h_median'], '+.1f', unit=' h')} | {_fmt(r['late_rate'], '.0%')} "
+                f"| {_fmt(r['interval_rate'], '.0%')} | {_fmt(r['fault_accuracy'], '.0%')} |"
+            )
     lam_head = "/".join(f"{lam:g}" for lam in rules.lambdas)
     lines += [
         "",
@@ -339,7 +356,7 @@ def main() -> None:
     truths = read_batch(batch_dir, None if args.split == "all" else args.split, failure)
     if not truths:
         raise SystemExit(f"{args.batch}에 구분이 {args.split}인 끝난 실행이 없습니다")
-    rules = Rules(args.alpha, args.floor_h)
+    rules = Rules(args.alpha, args.floor_h, no_estimate=frozenset(load_yaml("rul.yaml").get("no_estimate", [])))
     runs, points = score_batch(truths, PREDICTION_DIR / args.batch / args.predictions, rules)
     out_dir = SCORE_DIR / args.batch / out_name(f"rul_{args.predictions}_{args.split}", failure, batch_dir)
     info = {"model": args.predictions, "batch": args.batch, "split": args.split, "failure": failure}

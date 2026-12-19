@@ -5,7 +5,7 @@ from html import escape
 
 import streamlit as st
 
-from pdm.diagnosis import hours_text, rul_status
+from pdm.diagnosis import FAULTS, hours_text, no_estimate, rul_status
 from pdm.ui import Data, badge
 
 STATUS = {"future": ("정비 예정", "good"), "due": ("정비 도래", "warn"), "overdue": ("정비 초과", "bad")}
@@ -54,3 +54,5 @@ def render(data: Data) -> None:
             f"<td>{datetime.fromtimestamp(rul.due_ts):%m/%d %H:%M}</td></tr></tbody></table>"
         )
         st.caption("잔여 수명은 컴프레서 기준 시간입니다. 추세와 근거는 진단 화면에서 볼 수 있습니다.")
+    if skipped := no_estimate(data.anomaly):
+        st.caption(f"{', '.join(FAULTS.get(f, f) for f in skipped)}: 탐지만 하고 잔여 수명은 예측하지 않습니다.")

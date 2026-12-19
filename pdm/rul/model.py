@@ -140,6 +140,9 @@ class RulModel:
         if targets is None:
             targets = [RulTarget.from_cfg(name, c) for name, c in cfg["targets"].items()]
         self.targets = targets
+        both = {t.fault for t in targets} & set(self.cfg.get("no_estimate", []))
+        if both:
+            raise ValueError(f"no_estimate에 적은 고장이 targets에도 있음: {', '.join(sorted(both))}")
         self.info = info or {}
 
     # ---- 건강 지표 ----
